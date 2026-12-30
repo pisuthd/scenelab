@@ -1,0 +1,304 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { connect, GiB, type Client } from "virtax";
+import { AppConfig } from "./config.js";
+import { parseClusterToml } from "./cluster.js";
+
+const asRef = (id: string): never => id as never;
+
+function controlAddress(config: AppConfig): string | undefined {
+  const dir = config.clusterDir;
+  if (!dir) return undefined;
+  const tomlPath = path.join(dir, "cluster.toml");
+  if (!fs.existsSync(tomlPath)) return undefined;
+  const control = parseClusterToml(fs.readFileSync(tomlPath, "utf8")).find((node) => node.role === "control");
+  return control?.ssh.replace(/^[^@]+@/, "");
+}
+
+function storedApiKey(config: AppConfig): string | undefined {
+  const dir = config.clusterDir;
+  if (!dir) return undefined;
+  const filePath = path.join(dir, ".virtax-state", "api-key");
+  if (!fs.existsSync(filePath)) return undefined;
+  return fs.readFileSync(filePath, "utf8").trim() || undefined;
+}
+
+export async function openClient(config: AppConfig): Promise<Client> {
+  const endpoint = config.api || controlAddress(config);
+  const apiKey = config.apiKey || storedApiKey(config);
+  return connect({ endpoint, apiKey });
+}
+
+export async function withClient<T>(config: AppConfig, run: (client: Client) => Promise<T>): Promise<T> {
+  const client = await openClient(config);
+  try {
+    return await run(client);
+  } finally {
+    await client.close();
+  }
+}
+
+export const createNetwork = (config: AppConfig, name: string) =>
+  withClient(config, (client) => client.network.create({ name }));
+
+export const listNetworks = (config: AppConfig) => withClient(config, (client) => client.network.list());
+
+export const removeNetwork = (config: AppConfig, network: string) =>
+  withClient(config, (client) => client.network.remove(asRef(network)));
+
+export const diskFromImage = (config: AppConfig, image: string, name?: string) =>
+  withClient(config, (client) => client.disk.fromImage(image, name ? { name } : {}, { wait: true }));
+
+export const copyDisk = (config: AppConfig, disk: string, name?: string) =>
+  withClient(config, (client) => client.disk.copy(asRef(disk), name ? { name } : {}, { wait: true }));
+
+export const listDisks = (config: AppConfig) => withClient(config, (client) => client.disk.list());
+
+export const removeDisk = (config: AppConfig, disk: string) =>
+  withClient(config, (client) => client.disk.remove(asRef(disk)));
+
+export interface CreateMachineOptions {
+  name: string;
+  image: string;
+  cpus?: number;
+  memory?: number;
+  network?: string;
+  command?: string[];
+  args?: string[];
+  disks?: Array<{ name: string; disk: string; mountAt?: string }>;
+}
+
+export const createMachine = (config: AppConfig, options: CreateMachineOptions) =>
+  withClient(config, async (client) => {
+    const devices = [];
+    if (options.network) {
+      devices.push(client.machine.device.net({ name: "eth0", network: asRef(options.network) }));
+    }
+    for (const disk of options.disks ?? []) {
+      devices.push(
+        client.machine.device.block({ name: disk.name, disk: asRef(disk.disk), mountAt: disk.mountAt }),
+      );
+    }
+    const machine = await client.machine.create({
+      name: options.name,
+      cpus: options.cpus ?? 1,
+      memory: options.memory ?? GiB(1),
+      from: await client.image.oci(options.image),
+      command: options.command,
+      args: options.args,
+      devices,
+    });
+    await client.machine.until(machine, "running");
+    return machine;
+  });
+
+export const getMachine = (config: AppConfig, machine: string) =>
+  withClient(config, (client) => client.machine.get(asRef(machine)));
+
+export const listMachines = (config: AppConfig) => withClient(config, (client) => client.machine.list());
+
+export const startMachine = async (config: AppConfig, machine: string) => {
+  await withClient(config, (client) => client.machine.start(asRef(machine), { wait: true }));
+  return getMachine(config, machine);
+};
+
+export const stopMachine = async (config: AppConfig, machine: string) => {
+  await withClient(config, (client) => client.machine.stop(asRef(machine), { wait: true }));
+  return getMachine(config, machine);
+};
+
+export const pauseMachine = async (config: AppConfig, machine: string) => {
+  await withClient(config, (client) => client.machine.pause(asRef(machine), { wait: true }));
+  return getMachine(config, machine);
+};
+
+export const resumeMachine = async (config: AppConfig, machine: string) => {
+  await withClient(config, (client) => client.machine.resume(asRef(machine), { wait: true }));
+  return getMachine(config, machine);
+};
+
+export const hibernateMachine = async (config: AppConfig, machine: string) => {
+  await withClient(config, (client) => client.machine.hibernate(asRef(machine), { wait: true }));
+  return getMachine(config, machine);
+};
+
+export const wakeMachine = async (config: AppConfig, machine: string) => {
+  await withClient(config, (client) => client.machine.wake(asRef(machine), { wait: true }));
+  return getMachine(config, machine);
+};
+
+export const moveMachine = async (config: AppConfig, machine: string, to: string) => {
+  await withClient(config, (client) => client.machine.move(asRef(machine), { to }));
+  return getMachine(config, machine);
+};
+
+export const execMachine = async (config: AppConfig, machine: string, command: string[]) => {
+  const result = await withClient(config, (client) => client.machine.exec(asRef(machine), command));
+  const decoder = new TextDecoder();
+  return {
+    code: result.code,
+    output: decoder.decode(result.output),
+    errors: decoder.decode(result.errors),
+  };
+};
+
+export const logsMachine = async (config: AppConfig, machine: string, tail = 20) =>
+  withClient(config, async (client) => {
+    const lines: string[] = [];
+    for await (const entry of client.machine.logs(asRef(machine), { tail })) lines.push(entry.line);
+    return lines;
+  });
+
+export const capturePoint = (config: AppConfig, machine: string, name: string) =>
+  withClient(config, (client) => client.machine.capture(asRef(machine), { name }, { wait: true }));
+
+export const listPoints = (config: AppConfig) => withClient(config, (client) => client.point.list());
+
+export const removePoint = (config: AppConfig, point: string) =>
+  withClient(config, (client) => client.point.remove(asRef(point)));
+
+export interface ForkOptions {
+  name: string;
+  network?: string;
+  disks?: Array<{ name: string; disk: string; mountAt?: string }>;
+}
+
+export const forkFromPoint = (config: AppConfig, point: string, options: ForkOptions) =>
+  withClient(config, async (client) => {
+    const devices = [];
+    if (options.network) {
+      devices.push(client.machine.device.net({ name: "eth0", network: asRef(options.network) }));
+    }
+    for (const disk of options.disks ?? []) {
+      devices.push(
+        client.machine.device.block({ name: disk.name, disk: asRef(disk.disk), mountAt: disk.mountAt }),
+      );
+    }
+    const found = await client.point.get(asRef(point));
+    const resume = await client.image.point(found as never);
+    const machine = await client.machine.create({ name: options.name, from: resume, devices });
+    await client.machine.until(machine, "running");
+    return machine;
+  });
+
+export const removeMachine = (
+  config: AppConfig,
+  machine: string,
+  disks: "boot" | "all" | undefined = "all",
+) => {
+  if (!disks) return withClient(config, (client) => client.machine.remove(asRef(machine)));
+  return withClient(config, (client) => client.machine.remove(asRef(machine), { disks }));
+};
+
+export const allocatePort = (
+  config: AppConfig,
+  range: string,
+  to: { machine: string; net: string; port: number },
+  name?: string,
+) =>
+  withClient(config, (client) =>
+    client.port.allocate({ name, range, protocol: "tcp", to: { machine: asRef(to.machine), net: to.net, port: to.port } }),
+  );
+
+export const routePort = (config: AppConfig, port: string, to: { machine: string; net: string; port: number }) =>
+  withClient(config, (client) =>
+    client.port.point(asRef(port), { machine: asRef(to.machine), net: to.net, port: to.port }),
+  );
+
+export const listPorts = (config: AppConfig) => withClient(config, (client) => client.port.list());
+
+export const releasePort = (config: AppConfig, port: string) =>
+  withClient(config, (client) => client.port.release(asRef(port)));
+
+export const createHost = (
+  config: AppConfig,
+  hostname: string,
+  to: { machine: string; port: number },
+  options: { wakes?: boolean; mode?: "http" | "tls" | "pass" } = {},
+) =>
+  withClient(config, (client) =>
+    client.host.create({
+      hostname,
+      mode: options.mode ?? "http",
+      to: { machine: asRef(to.machine), port: to.port },
+      wakes: options.wakes,
+    }),
+  );
+
+export const routeHost = (config: AppConfig, host: string, to: { machine: string; port: number }) =>
+  withClient(config, (client) => client.host.point(asRef(host), { machine: asRef(to.machine), port: to.port }));
+
+export const listHosts = (config: AppConfig) => withClient(config, (client) => client.host.list());
+
+export const removeHost = (config: AppConfig, host: string) =>
+  withClient(config, (client) => client.host.remove(asRef(host)));
+
+export interface TeardownReport {
+  machines: number;
+  disks: number;
+  points: number;
+  networks: number;
+  hosts: number;
+  ports: number;
+  failures: string[];
+}
+
+export const teardown = async (config: AppConfig): Promise<TeardownReport> => {
+  const report: TeardownReport = { machines: 0, disks: 0, points: 0, networks: 0, hosts: 0, ports: 0, failures: [] };
+  await withClient(config, async (client) => {
+    for (const machine of await client.machine.list()) {
+      try {
+        await client.machine.stop(machine, { wait: true });
+      } catch (error) {
+        report.failures.push(`stop ${machine.id}: ${String(error)}`);
+      }
+      try {
+        await client.machine.remove(machine, { disks: "all" });
+        report.machines += 1;
+      } catch (error) {
+        report.failures.push(`remove machine ${machine.id}: ${String(error)}`);
+      }
+    }
+    for (const disk of await client.disk.list()) {
+      try {
+        await client.disk.remove(disk);
+        report.disks += 1;
+      } catch (error) {
+        report.failures.push(`remove disk ${disk.id}: ${String(error)}`);
+      }
+    }
+    for (const point of await client.point.list()) {
+      try {
+        await client.point.remove(point);
+        report.points += 1;
+      } catch (error) {
+        report.failures.push(`remove point ${point.id}: ${String(error)}`);
+      }
+    }
+    for (const host of await client.host.list()) {
+      try {
+        await client.host.remove(host);
+        report.hosts += 1;
+      } catch (error) {
+        report.failures.push(`remove host ${host.id}: ${String(error)}`);
+      }
+    }
+    for (const port of await client.port.list()) {
+      try {
+        await client.port.release(port);
+        report.ports += 1;
+      } catch (error) {
+        report.failures.push(`release port ${port.id}: ${String(error)}`);
+      }
+    }
+    for (const network of await client.network.list()) {
+      try {
+        await client.network.remove(network);
+        report.networks += 1;
+      } catch (error) {
+        report.failures.push(`remove network ${network.id}: ${String(error)}`);
+      }
+    }
+  });
+  return report;
+};

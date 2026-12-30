@@ -3,13 +3,18 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "scenelab helpers: prerequisites, preflight, install, connect.",
+  "description": "scenelab helpers: prerequisites, preflight, install, connect, infra primitives.",
   "scripts": {
-    "build": "tsc"
+    "build": "tsc",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "virtax": "^0.1.27"
   },
   "devDependencies": {
     "@types/node": "^22",
     "tsx": "^4.19.0",
-    "typescript": "~5.9.0"
+    "typescript": "~5.9.0",
+    "vitest": "^3.0.0"
   }
 }
