@@ -13,6 +13,9 @@ backend-cdk/**/*.d.ts
 .last-*.json
 /server/data/
 /cluster-one/
+*.db
+*.db-wal
+*.db-shm
 one-server-outputs.json
 
 # CDK generated context (account-specific)

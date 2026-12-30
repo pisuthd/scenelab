@@ -325,6 +325,11 @@ resume → `running`.
   at runtime; the server forwards them to the sandbox via `/configure` and never returns them to
   the browser.
 - GHCR pull token: `SCENELAB_GHCR_TOKEN` or `cluster/ghcr-token.txt` (gitignored).
+- **Sign-in / email:** `RESEND_API_KEY` + `EMAIL_FROM` (a verified Resend sender). Without a key the
+  6-digit code is logged instead of emailed. Sessions use an httpOnly cookie; new users start with
+  **$1 credit** (`users.credit_cents = 100`), shown in the UI and charged for element refs/takes.
+- **Database:** SQLite at `SCENELAB_DB` (default `server/data/scenelab.db`); the legacy JSON document
+  remains only as an app test fixture.
 - The server holds the virtax API key and provider keys; the browser only talks to the server.
 - `cluster:12` / the server keep the operator’s current public IP in the nodes security group.
 
