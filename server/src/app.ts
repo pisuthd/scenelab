@@ -3,6 +3,8 @@ import * as p from "../../app/src/primitives.js";
 import { config } from "./config.js";
 import { HttpError } from "./errors.js";
 import * as sb from "./sandboxes.js";
+import { studioRouter } from "./studio.js";
+import { studioMediaRouter } from "./studioMedia.js";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 
@@ -371,3 +373,6 @@ api.post(
   "/teardown",
   wrap(async () => p.teardown(config)),
 );
+
+api.use(studioRouter);
+api.use(studioMediaRouter);

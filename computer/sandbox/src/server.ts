@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import * as http from "node:http";
 import type { ServerResponse } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
@@ -16,6 +18,34 @@ import {
 import { createRun, getRun, publish, subscribe, type Run, type RunEvent } from "./runs.js";
 import { appendMessage, loadHistory, newConversationId } from "./store.js";
 import { textToSpeech, transcribeWav, VoiceError } from "./voice.js";
+import { MediaError } from "./media.js";
+import {
+  createElementRef,
+  createTake,
+  listSkills,
+  renderEntries,
+  setStudio,
+  studio,
+  systemBrief,
+  type StudioSnapshot,
+} from "./studio.js";
+
+function contentType(file: string): string {
+  const ext = file.split(".").pop()?.toLowerCase();
+  if (ext === ".png") return "image/png";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".mp4") return "video/mp4";
+  if (ext === ".md") return "text/markdown; charset=utf-8";
+  return "application/octet-stream";
+}
+
+function insideWorkspace(relative: string): string | undefined {
+  const root = path.resolve(workspaceDir);
+  const full = path.resolve(root, relative);
+  if (full !== root && !full.startsWith(`${root}${path.sep}`)) return undefined;
+  return full;
+}
 
 class HttpError extends Error {
   constructor(
@@ -63,7 +93,7 @@ async function readRaw(req: http.IncomingMessage, limit = 8 * 1024 * 1024): Prom
 }
 
 function systemPrompt(): string {
-  return `You are ${currentName()}, a helpful assistant living in user ${currentUserId()}'s scenelab sandbox. Answer concisely.`;
+  return `You are ${currentName()}, a helpful assistant living in user ${currentUserId()}'s scenelab sandbox. Answer concisely.${systemBrief()}`;
 }
 
 async function runAgent(run: Run, text: string, conversationId: string): Promise<void> {
@@ -179,6 +209,8 @@ const server = http.createServer(async (req, res) => {
         name: currentName(),
         provider: { baseUrl: providerBaseUrl(), model: providerModel() },
         workspace: workspaceDir,
+        skills: listSkills(),
+        project: studio()?.project,
       });
     }
 
@@ -193,6 +225,7 @@ const server = http.createServer(async (req, res) => {
           if (typeof value === "string") writeKey(name, value);
         }
       }
+      if (body.project && typeof body.project === "object") setStudio(body as unknown as StudioSnapshot);
       return sendJson(res, 200, {
         ok: true,
         initialized: initialized(),
@@ -208,7 +241,63 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, { ok: true, keys: maskedKeys() });
     }
 
-    if (req.method === "GET" && path === "/skills") return sendJson(res, 200, []);
+    if (req.method === "GET" && path === "/skills") return sendJson(res, 200, listSkills());
+
+    const filesMatch = path.match(/^\/files\/(.+)$/);
+    if (req.method === "GET" && filesMatch) {
+      const full = insideWorkspace(decodeURIComponent(filesMatch[1]));
+      if (!full || !fs.existsSync(full) || !fs.statSync(full).isFile()) {
+        return sendJson(res, 404, { error: "not found" });
+      }
+      res.writeHead(200, { "content-type": contentType(full), "content-length": fs.statSync(full).size });
+      return fs.createReadStream(full).pipe(res);
+    }
+
+    if (req.method === "GET" && path === "/studio/context") {
+      return sendJson(res, 200, studio() ?? null);
+    }
+
+    if (req.method === "POST" && path === "/studio/context") {
+      const body = await readJson(req);
+      if (!body.project) throw new HttpError(400, "missing project");
+      setStudio(body as unknown as StudioSnapshot);
+      return sendJson(res, 200, { ok: true });
+    }
+
+    if (req.method === "POST" && path === "/studio/element-ref") {
+      const body = await readJson(req);
+      const prompt = String(body.prompt ?? "").trim();
+      if (!prompt) throw new HttpError(400, "missing prompt");
+      return sendJson(res, 200, await createElementRef({
+        prompt,
+        refs: Array.isArray(body.refs) ? body.refs.map(String) : undefined,
+        size: body.size ? String(body.size) : undefined,
+        elementId: body.elementId ? String(body.elementId) : undefined,
+      }));
+    }
+
+    if (req.method === "POST" && path === "/studio/take") {
+      const body = await readJson(req);
+      const sceneId = String(body.sceneId ?? "").trim();
+      const prompt = String(body.prompt ?? "").trim();
+      if (!sceneId || !prompt) throw new HttpError(400, "missing sceneId or prompt");
+      return sendJson(res, 200, await createTake({
+        sceneId,
+        takeId: body.takeId ? String(body.takeId) : undefined,
+        prompt,
+        references: Array.isArray(body.references) ? body.references.map(String) : [],
+        duration: body.duration === undefined ? undefined : Number(body.duration),
+        ratio: body.ratio ? String(body.ratio) : undefined,
+        resolution: body.resolution ? String(body.resolution) : undefined,
+      }));
+    }
+
+    if (req.method === "POST" && path === "/studio/render") {
+      const body = await readJson(req);
+      const entries = Array.isArray(body.entries) ? body.entries : [];
+      const output = String(body.output ?? "generated/final.mp4");
+      return sendJson(res, 200, await renderEntries(entries, output));
+    }
 
     if (req.method === "POST" && path === "/task") {
       const body = await readJson(req);
@@ -273,6 +362,7 @@ const server = http.createServer(async (req, res) => {
     return sendJson(res, 404, { error: "not found" });
   } catch (error) {
     if (error instanceof HttpError) return sendJson(res, error.status, { error: error.message });
+    if (error instanceof MediaError) return sendJson(res, error.status, { error: error.message });
     console.error(error);
     return sendJson(res, 500, { error: error instanceof Error ? error.message : String(error) });
   }

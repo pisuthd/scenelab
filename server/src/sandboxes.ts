@@ -53,7 +53,7 @@ async function ensureNetwork(): Promise<string | undefined> {
 
 async function configure(endpoint: string, userId: string): Promise<void> {
   const secrets: Record<string, string> = {};
-  for (const name of ["PROVIDER_API_KEY", "PROVIDER_BASE_URL", "PROVIDER_MODEL", "ELEVENLABS_API_KEY", "META_API_KEY"]) {
+  for (const name of ["PROVIDER_API_KEY", "PROVIDER_BASE_URL", "PROVIDER_MODEL", "ELEVENLABS_API_KEY", "META_API_KEY", "MODEL_API_KEY"]) {
     const value = process.env[name];
     if (value) secrets[name] = value;
   }
