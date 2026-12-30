@@ -1,4 +1,5 @@
 import http from "node:http";
+import * as path from "node:path";
 import express, { type ErrorRequestHandler } from "express";
 import { WebSocketServer } from "ws";
 import { ensureAdminAccess } from "../../app/src/cluster.js";
@@ -21,6 +22,14 @@ app.use((req, res, next) => {
 });
 
 app.use("/api", api);
+
+const clientDir = process.env.SCENELAB_CLIENT_DIR;
+if (clientDir) {
+  app.use(express.static(clientDir));
+  app.get(/^(?!\/api).*/, (req, res) => {
+    res.sendFile(path.join(clientDir, "index.html"));
+  });
+}
 
 app.use((req, res) => {
   res.status(404).json({ error: "not found" });

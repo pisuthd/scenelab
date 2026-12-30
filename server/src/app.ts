@@ -3,6 +3,7 @@ import * as p from "../../app/src/primitives.js";
 import { config } from "./config.js";
 import { HttpError } from "./errors.js";
 import * as sb from "./sandboxes.js";
+import { authRouter } from "./auth.js";
 import { studioRouter } from "./studio.js";
 import { studioMediaRouter } from "./studioMedia.js";
 
@@ -374,5 +375,6 @@ api.post(
   wrap(async () => p.teardown(config)),
 );
 
+api.use("/auth", authRouter);
 api.use(studioRouter);
 api.use(studioMediaRouter);

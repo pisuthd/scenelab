@@ -1,9 +1,9 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { StudioStore } from "../../app/src/scene/store.js";
-import type { CreateElementInput, CreateSceneInput } from "../../app/src/scene/store.js";
+import type { CreateElementInput, CreateSceneInput } from "../../app/src/scene/repository.js";
 import type { TemplateSeed } from "../../app/src/scene/types.js";
+import { openRepository } from "./db.js";
 import { HttpError } from "./errors.js";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -70,7 +70,7 @@ function requireTemplate(templateId: string): TemplateManifest {
 }
 
 const dataDir = process.env.SCENELAB_SERVER_DATA_DIR ?? path.resolve(process.cwd(), "data");
-export const store = new StudioStore(path.join(dataDir, "studio.json"));
+export const store = openRepository();
 
 function requireFields(body: Record<string, unknown>, fields: string[]): string | undefined {
   for (const field of fields) {

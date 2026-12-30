@@ -3,8 +3,17 @@ import { buildScenePrompt } from "../../app/src/scene/prompt.js";
 import type { Project } from "../../app/src/scene/types.js";
 import type { StudioSnapshot } from "../../computer/sandbox/src/studio.js";
 import * as sb from "./sandboxes.js";
+import { charge, findUser, refund } from "./auth.js";
 import { HttpError } from "./errors.js";
 import { store } from "./studio.js";
+
+const PRICES = { elementRef: 10, take: 100, render: 0 } as const;
+
+function requireCredit(userId: string, cents: number, reason: string): void {
+  const user = findUser(userId);
+  if (!user || cents <= 0) return;
+  if (!charge(user.id, cents, reason)) throw new HttpError(402, `insufficient credit for ${reason}`);
+}
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 
@@ -139,6 +148,7 @@ studioMediaRouter.post(
     if (!element) throw new HttpError(404, "no element");
     const prompt = String(req.body?.prompt ?? element.look ?? "").trim();
     if (!prompt) throw new HttpError(400, "missing prompt");
+    requireCredit(project.userId, PRICES.elementRef, "element reference");
 
     const endpoint = await endpointFor(project);
     await syncContext(endpoint, project);
@@ -163,6 +173,7 @@ studioMediaRouter.post(
     if (!scene || scene.id !== take.sceneId) throw new HttpError(404, "no scene");
 
     const elements = store.listElements(project.id);
+    requireCredit(project.userId, PRICES.take, "take");
     const built = buildScenePrompt(scene, elements, project.style);
     const endpoint = await endpointFor(project);
     await syncContext(endpoint, project);
@@ -188,6 +199,8 @@ studioMediaRouter.post(
         status: "failed",
         error: error instanceof Error ? error.message : String(error),
       });
+      const user = findUser(project.userId);
+      if (user) refund(user.id, PRICES.take, "take failed");
       throw error;
     }
   }),
