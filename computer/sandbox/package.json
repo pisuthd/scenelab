@@ -1,0 +1,21 @@
+{
+  "name": "scenelab-sandbox",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Minimal per-user sandbox agent: HTTP + SSE + WS chat, ElevenLabs TTS and Meta ASR.",
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "dev": "tsx src/server.ts",
+    "start": "node dist/server.js"
+  },
+  "dependencies": {
+    "ws": "^8.23.4"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/ws": "^8.18.2",
+    "tsx": "^4.19.0",
+    "typescript": "~5.9.0"
+  }
+}
