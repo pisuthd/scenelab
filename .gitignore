@@ -4,7 +4,7 @@ cdk.out/
 .env
 .virtax-state/
 .virtax-install.lock
-cluster/
+/cluster/
 *.pem
 
 # CDK generated context (account-specific)
