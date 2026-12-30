@@ -17,6 +17,7 @@
     "destroy": "npm run destroy -w backend-cdk",
     "server": "npm run start -w server",
     "server:dev": "npm run dev -w server",
+    "client:dev": "npm run dev -w client",
     "test": "npm run test -w app"
   },
   "engines": {

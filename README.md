@@ -1,13 +1,13 @@
 # scenelab
 
 **virtax holiday hackathon entry** — one CDK deploy brings up a [virtax](https://virtax.dev)
-cluster on AWS, with numbered scripts, a REST/WebSocket server, and a per-user sandbox computer
-for chat and voice.
+cluster on AWS, with numbered scripts, a REST/WebSocket server, a per-user sandbox computer, and
+a scene studio that turns prompts and takes into a finished short film.
 
-Status: **infrastructure complete, app in progress.** The sandbox (chat + ElevenLabs voice) works
-end to end; the video/scene workload is next. The live cluster was deployed and validated, then
-**destroyed to save cost** — redeploy with the quickstart below.
-Submission deadline: **2 Jan 2027, 23:59 CET**.
+Status: **infrastructure + studio app complete.** The sandbox (chat, ElevenLabs voice, Muse
+image/video, ffmpeg render), the template gallery/UI, and the JSON project store work end to end
+and were validated live. The cluster is **destroyed to save cost** — redeploy with the quickstart
+below. Submission deadline: **2 Jan 2027, 23:59 CET**.
 
 ---
 
@@ -22,8 +22,12 @@ Submission deadline: **2 Jan 2027, 23:59 CET**.
 - **Server** (`server/`): REST + WebSocket API over the virtax SDK — machines, disks, points,
   networks, hosts, ports, and live `Cluster/Events`.
 - **Sandbox computer** (`computer/sandbox/`): a minimal OCI image (Node + ffmpeg, zero baked keys)
-  serving HTTP + SSE + WS chat, ElevenLabs TTS and Meta ASR. The server boots one per `user_id`,
-  and suspends/resumes/terminates it.
+  serving HTTP + SSE + WS chat, ElevenLabs TTS, Meta ASR, and Muse Image/Video media tools. The
+  server boots one per `user_id`, and suspends/resumes/terminates it.
+- **Scene studio** (`app/src/scene`, `server/src/studio*`, `client/`): projects → stories → scenes
+  → takes, element/cast tokens, prompt approval, EDL + ffmpeg concat, and a gallery-first UI.
+- **Templates** (`templates/`): five ported production skill packs; `scene:0` bakes a template into
+  a virtax **point** so projects start warm and pre-skilled.
 
 ## 2. Background: what virtax is
 
@@ -92,11 +96,13 @@ stateDiagram-v2
 
 ```
 backend-cdk/   CDK provisioner (IaC only)
-app/           virtax SDK domain library + tests (fake control plane)
-server/        REST + WebSocket API over app/
-scripts/       numbered cluster scripts (cluster/0-12) and sandbox scripts (sandbox/0-9)
-computer/      OCI images: sandbox/ (chat + voice), scene/ (later)
-docs/          architecture and demo script (to write)
+app/           virtax SDK domain library + scene model/store/EDL + tests
+server/        REST + WebSocket API over app/, studio CRUD, sandbox proxy
+scripts/       numbered cluster (cluster/0-12), sandbox (sandbox/0-9), scene (scene/0)
+computer/      OCI images: sandbox/ (chat + voice + Muse media + ffmpeg)
+client/        Vite + React studio UI (gallery-first)
+templates/     five production templates (skills + manifest.json)
+docs/          demo script (to write)
 ```
 
 ## 5. Highlights
@@ -108,6 +114,12 @@ docs/          architecture and demo script (to write)
 - **Shared gRPC client** in the server (one connection instead of one per call, ~1.5 s saved each).
 - **REST + WebSocket** server streaming virtax `Cluster/Events` to browsers.
 - **Per-user sandbox** with **~2 s** suspend/resume (memory-preserving hibernate/wake).
+- **Templates as virtax points** — a prepared sandbox (skills baked in) is captured once; projects
+  fork it instead of building a fresh environment.
+- **Prompt → take → cut pipeline** — cast tokens (`{{token.look}}`, `@ImageN`), prompt approval,
+  cheapest Muse defaults (5 s, 720p), keeper selection, ffmpeg concat.
+- **Gallery-first UI** (`client/`): templates, elements/refs, scene prompts/cast, takes, render,
+  chat over SSE, and a live Sandbox panel (phase, machine, virtax overview, suspend/resume).
 - **Everything as code**: CDK + numbered, idempotent scripts; no console steps.
 
 ## 6. Price (ap-southeast-1, on-demand, 30 Dec 2026)
@@ -152,6 +164,11 @@ npm run cluster:3 -w scripts      # vx node list
 
 # 3. keep the operator IP allowed (home IPs change)
 npm run cluster:12 -w scripts
+
+# 4. studio: bake a template point, run the server and UI
+npm run scene:0 -w scripts -- --template blank-film
+npm run server
+npm run client:dev
 ```
 
 `vx node list` should show `ctl-0`, `worker-0`, `worker-1`, `ingress-0` as `serving` / `alive`.
@@ -160,6 +177,8 @@ npm run cluster:12 -w scripts
 
 - **Unit tests (no cluster):** `npm test` — runs `app/` against `virtax/testing`’s fake control
   plane (fork, hibernate/wake, move, host, port).
+- **Studio tests/build (no cluster):** `npm test -w app`, `npm test -w computer/sandbox`
+  (Muse payloads/polling), `npm run build -w client`.
 - **Template check (no AWS):** `npm run synth -w backend-cdk` emits a valid CloudFormation
   template and `cluster.toml`.
 - **Live primitives:** `npm run cluster:4 -w scripts` … `cluster:11 -w scripts`
@@ -199,24 +218,81 @@ Build/push the image (needs `docker login ghcr.io`):
 npm run sandbox:0 -w scripts -- --push
 ```
 
-## 11. Configuration and security
+## 11. Scene studio (M3)
+
+Content model: `Project → Story → Scene → Take`, plus `Element` (character/location/prop with
+look/voice/ref images) and `Cut`. One JSON document (`server/data/studio.json`) holds the tree.
+
+### Templates
+
+`templates/<id>/manifest.json` + `skills/*.md` (ported from narok-ai): Script-to-Video, Product
+Promo Video, HappyWan Fashion Ad, HappyWan K-Pop Choreographer, Blank Film.
+
+```bash
+npm run scene:0 -w scripts -- --template blank-film
+```
+
+prepares a VM from the sandbox image, installs the template skills, captures a virtax **point**
+(`tpl-<id>`), records it in `server/data/templates.json`, then stops the VM. The gallery reads the
+manifests; a project created from a template gets its defaults and scaffold.
+
+### Media pipeline
+
+- `computer/sandbox/src/media.ts` — Muse Image 2.0 (`/v1/images/generations|edits`, key
+  `PROVIDER_API_KEY`) and Muse Video 2 (`/v1/videos`, key `MODEL_API_KEY`; submit → poll →
+  `/content`), workspace saves, ffmpeg concat. Defaults are the cheapest inference settings:
+  `duration: 5`, `resolution: 720p`, sequential jobs.
+- Sandbox HTTP: `/studio/context`, `/studio/element-ref`, `/studio/take`, `/studio/render`,
+  `/files/*`, `/skills`.
+- `server/src/studioMedia.ts` — syncs project context, triggers generation, persists
+  sandbox-relative paths, and proxies assets (`GET /api/projects/:id/assets/*`) plus chat/SSE
+  (`POST /api/projects/:id/chat`, `GET /api/projects/:id/stream/:runId`).
+
+### Server API (studio)
+
+`GET /api/templates`; `POST /api/projects {userId,name,templateId}`; nested CRUD for
+stories/scenes/elements/takes/cuts; `POST /api/scenes/:id/takes/:takeId/generate`;
+`POST /api/takes/:id/select`; `POST /api/projects/:id/cut|render`.
+
+### UI
+
+```bash
+npm run server
+npm run client:dev              # http://localhost:5173 (proxies /api to :8787)
+```
+
+Login (loose `user_id`) → template gallery → canvas: add elements, generate refs, auto-plan scenes,
+approve prompts, generate takes, pick keepers, render the cut, chat with the project context, and
+watch/boot/suspend the sandbox.
+
+**Validated live (30 Dec 2026):** sandbox boot, element image (1.8 MB), 5 s take in **37 s**
+(job `video_…`), keeper → concat cut (5.4 MB) streamed through the proxy; suspend → `hibernated`,
+resume → `running`.
+
+## 12. Configuration and security
 
 - `backend-cdk/.env`: `CDK_DEFAULT_REGION`, `SCENELAB_ADMIN_BLOCKS`, `SCENELAB_SSH_PUBLIC_KEY`,
   instance types, `SCENELAB_NESTED=true`.
 - Provider/ElevenLabs keys are **never committed**; set them in the environment before starting
-  the server (`PROVIDER_BASE_URL`, `PROVIDER_MODEL`, `PROVIDER_API_KEY`, `ELEVENLABS_API_KEY`).
+  the server (`PROVIDER_BASE_URL`, `PROVIDER_MODEL`, `PROVIDER_API_KEY`, `ELEVENLABS_API_KEY`,
+  and `MODEL_API_KEY` for Muse Video 2). In development they are read from the local `.env` files
+  at runtime; the server forwards them to the sandbox via `/configure` and never returns them to
+  the browser.
 - GHCR pull token: `SCENELAB_GHCR_TOKEN` or `cluster/ghcr-token.txt` (gitignored).
 - The server holds the virtax API key and provider keys; the browser only talks to the server.
 - `cluster:12` / the server keep the operator’s current public IP in the nodes security group.
 
-## 12. Cost and teardown
+## 13. Cost and teardown
+
+Tear the virtax resources down first, then the AWS stack:
 
 ```bash
-npm run destroy -w backend-cdk          # terminates instances, deletes VPC/SG/EIP
-aws s3 rb s3://<pool-bucket> --force    # optional: the pool bucket is retained by default
+npm run cluster:11 -w scripts          # machines, disks, points, hosts, ports, networks
+npm run destroy -w backend-cdk -- --yes # terminates instances, deletes VPC/SG/EIP
+aws s3 rb s3://<pool-bucket> --force  # optional: the pool bucket is retained by default
 ```
 
-## 13. Hackathon brief
+## 14. Hackathon brief
 
 - **Dates:** register and submit before **2 Jan 2027, 23:59 CET**.
 - **Prizes:** $10,000 / $3,000 / $2,000; teams of 1–4.
@@ -228,16 +304,16 @@ aws s3 rb s3://<pool-bucket> --force    # optional: the pool bucket is retained 
   well it is built. Presentation and business idea barely matter.
 - **Registration:** join `#virtax-hackathon` on the boxd Discord and star `boxd-sh/virtax`.
 
-## 14. Hand-in checklist
+## 15. Hand-in checklist
 
 - [x] Public repo with this README.
 - [ ] `docs/demo-script.md` for the ≤3-minute screen recording.
 - [ ] Recording: deploy → `vx node list` → `cluster:4-10` → server overview/events → sandbox boot +
-      chat + TTS/STT.
-- [ ] State what is new (provisioner + scripts + server + sandbox) — done in §1/§5.
+      chat + TTS/STT → template gallery → element ref → take → render.
+- [x] State what is new (provisioner + scripts + server + sandbox + scene studio).
 - [ ] Register the team and submit before **2 Jan 2027, 23:59 CET**.
 
-## 15. Risks
+## 16. Risks
 
 | Risk | Mitigation |
 |---|---|
@@ -249,7 +325,7 @@ aws s3 rb s3://<pool-bucket> --force    # optional: the pool bucket is retained 
 | EC2 quota | Request `c7i.xlarge` / `m7i.large`; the 1-worker shape halves worker cost. |
 | 3-day deadline | Core infra is testable without AWS (`npm test`, `synth`); the fake control plane covers primitives. |
 
-## 16. Troubleshooting
+## 17. Troubleshooting
 
 | Symptom | Fix |
 |---|---|
@@ -260,7 +336,7 @@ aws s3 rb s3://<pool-bucket> --force    # optional: the pool bucket is retained 
 | Boot slow | The first boot builds the template disk (~60 s); later boots clone it (~5 s). |
 | `remove` refused on a running machine | Stop it first (`vx machine stop … --wait`), then remove with `--disks all`. |
 
-## 17. References
+## 18. References
 
 - Hackathon: <https://virtax.dev/hackathon/> · docs: <https://docs.virtax.dev/>
 - virtax repo: <https://github.com/boxd-sh/virtax> · Terraform AWS example:
@@ -269,9 +345,10 @@ aws s3 rb s3://<pool-bucket> --force    # optional: the pool bucket is retained 
   `AWS::EC2::LaunchTemplate` → `LaunchTemplateData.CpuOptions.NestedVirtualization`.
 - TS SDK fake control plane: `virtax/testing` (`control()`, `cluster.files()`).
 
-## 18. Next
+## 19. Next
 
-- `docs/`: architecture + demo script.
-- Client UI (Vite + React) for scenes/sandboxes.
-- M3 video scene workload: golden template, per-scene forks, branch A/B, rollback.
-- README app section once the app ships.
+- `docs/demo-script.md` and the ≤3-minute recording (M3e).
+- `scripts/video/` harness (plan §17): one command for a ~10 s, 2-scene clip.
+- Template points: boot projects from a captured `tpl-<id>` point (currently projects boot from
+  the shared sandbox image; the point capture path exists and is recorded).
+- Optional: agent tools/help; ffmpeg-skill integration for a “pro edit” template (deferred).
