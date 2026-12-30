@@ -1,5 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import Landing from "./Landing";
+import { Brand } from "./Logo";
 import { api, assetUrl, type Cut, type Element, type Overview, type Project, type SandboxRow, type Scene, type SessionUser, type Story, type Take, type Template } from "./api";
 
 interface ChatMessage {
@@ -20,7 +22,7 @@ export default function App() {
   }, []);
 
   if (loading) return <div className="center"><p className="muted">Loading…</p></div>;
-  if (!user) return <Login onLogin={setUser} />;
+  if (!user) return <Landing onLogin={setUser} />;
 
   const userId = user.id;
   return (
@@ -48,64 +50,6 @@ function CanvasRoute({ userId, user }: { userId: string; user: SessionUser }) {
   const { projectId } = useParams();
   if (!projectId) return <Navigate to="/" replace />;
   return <Canvas projectId={projectId} userId={userId} user={user} />;
-}
-
-function Login({ onLogin }: { onLogin: (user: SessionUser) => void }) {
-  const [mode, setMode] = useState<"signin" | "signup">("signin");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [confirm, setConfirm] = useState("");
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
-
-  const submit = async (event: FormEvent) => {
-    event.preventDefault();
-    if (mode === "signup" && password !== confirm) {
-      setError("passwords do not match");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    try {
-      const result = mode === "signin" ? await api.signIn(email.trim(), password) : await api.signUp(email.trim(), password);
-      onLogin(result.user);
-    } catch (cause) {
-      setError(String(cause));
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <div className="center">
-      <form className="card login" onSubmit={submit}>
-        <h1>scenelab</h1>
-        <p className="muted">
-          {mode === "signin" ? "Sign in to your studio." : "Create your studio account — new accounts start with $1 of credit."}
-        </p>
-        <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoFocus />
-        <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="password" />
-        {mode === "signup" ? (
-          <input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="repeat password" />
-        ) : undefined}
-        {error ? <p className="error">{error}</p> : undefined}
-        <button type="submit" disabled={busy || !email.trim() || !password}>
-          {busy ? "…" : mode === "signin" ? "Sign in" : "Create account"}
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setMode(mode === "signin" ? "signup" : "signin");
-            setError("");
-            setPassword("");
-            setConfirm("");
-          }}
-        >
-          {mode === "signin" ? "Need an account? Sign up" : "Have an account? Sign in"}
-        </button>
-      </form>
-    </div>
-  );
 }
 
 function Gallery({ userId, user, onLogout }: { userId: string; user: SessionUser; onLogout: () => void }) {
@@ -147,7 +91,7 @@ function Gallery({ userId, user, onLogout }: { userId: string; user: SessionUser
   return (
     <div className="page">
       <header className="topbar">
-        <strong>scenelab</strong>
+        <Brand />
         <span className="muted">{user.email}</span>
         <span className="chip">${(user.creditCents / 100).toFixed(2)}</span>
         <button onClick={onLogout}>Log out</button>
@@ -326,6 +270,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     <div className="page canvas">
       <header className="topbar">
         <button onClick={() => navigate("/")}>← Projects</button>
+        <Brand />
         <strong>{project?.name ?? "…"}</strong>
         <span className="muted">
           {project?.aspectRatio} {project?.resolution}
