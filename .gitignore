@@ -1,0 +1,16 @@
+node_modules/
+cdk.out/
+*.tsbuildinfo
+.env
+.virtax-state/
+.virtax-install.lock
+cluster/
+*.pem
+
+# CDK generated context (account-specific)
+backend-cdk/cdk.context.json
+
+# local notes and spike scratch, by request
+plan.md
+spike-results.md
+spike/

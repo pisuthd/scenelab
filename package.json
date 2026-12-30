@@ -1,0 +1,24 @@
+{
+  "name": "scenelab",
+  "version": "0.1.0",
+  "private": true,
+  "description": "virtax holiday hackathon entry: AWS CDK provisioner + scene-workspace app.",
+  "workspaces": [
+    "backend-cdk",
+    "app",
+    "scripts"
+  ],
+  "scripts": {
+    "synth": "npm run synth -w backend-cdk",
+    "diff": "npm run diff -w backend-cdk",
+    "deploy": "npm run deploy -w backend-cdk",
+    "destroy": "npm run destroy -w backend-cdk",
+    "cluster:0": "npm run cluster:0 -w scripts",
+    "cluster:1": "npm run cluster:1 -w scripts",
+    "cluster:2": "npm run cluster:2 -w scripts",
+    "cluster:3": "npm run cluster:3 -w scripts"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
