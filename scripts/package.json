@@ -8,7 +8,15 @@
     "cluster:0": "tsx cluster/0-check.ts",
     "cluster:1": "tsx cluster/1-preflight.ts",
     "cluster:2": "tsx cluster/2-install.ts",
-    "cluster:3": "tsx cluster/3-connect.ts"
+    "cluster:3": "tsx cluster/3-connect.ts",
+    "cluster:4": "tsx cluster/4-network.ts",
+    "cluster:5": "tsx cluster/5-disk.ts",
+    "cluster:6": "tsx cluster/6-machine.ts",
+    "cluster:7": "tsx cluster/7-fork.ts",
+    "cluster:8": "tsx cluster/8-hibernate.ts",
+    "cluster:9": "tsx cluster/9-move.ts",
+    "cluster:10": "tsx cluster/10-host.ts",
+    "cluster:11": "tsx cluster/11-teardown.ts"
   },
   "devDependencies": {
     "@types/node": "^22",

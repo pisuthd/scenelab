@@ -16,7 +16,16 @@
     "cluster:0": "npm run cluster:0 -w scripts",
     "cluster:1": "npm run cluster:1 -w scripts",
     "cluster:2": "npm run cluster:2 -w scripts",
-    "cluster:3": "npm run cluster:3 -w scripts"
+    "cluster:3": "npm run cluster:3 -w scripts",
+    "test": "npm run test -w app",
+    "cluster:4": "npm run cluster:4 -w scripts",
+    "cluster:5": "npm run cluster:5 -w scripts",
+    "cluster:6": "npm run cluster:6 -w scripts",
+    "cluster:7": "npm run cluster:7 -w scripts",
+    "cluster:8": "npm run cluster:8 -w scripts",
+    "cluster:9": "npm run cluster:9 -w scripts",
+    "cluster:10": "npm run cluster:10 -w scripts",
+    "cluster:11": "npm run cluster:11 -w scripts"
   },
   "engines": {
     "node": ">=20"

@@ -6,6 +6,7 @@ cdk.out/
 .virtax-install.lock
 /cluster/
 *.pem
+.last-*.json
 
 # CDK generated context (account-specific)
 backend-cdk/cdk.context.json
