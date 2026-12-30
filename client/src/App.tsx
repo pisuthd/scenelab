@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
-import { api, assetUrl, type Cut, type Element, type Overview, type Project, type SandboxRow, type Scene, type Story, type Take, type Template } from "./api";
+import { api, assetUrl, type Cut, type Element, type Overview, type Project, type SandboxRow, type Scene, type SessionUser, type Story, type Take, type Template } from "./api";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -8,19 +8,21 @@ interface ChatMessage {
 }
 
 export default function App() {
-  const [userId, setUserId] = useState<string>(() => localStorage.getItem("scenelab-user") ?? "");
+  const [user, setUser] = useState<SessionUser | null>(null);
+  const [loading, setLoading] = useState(true);
 
-  if (!userId) {
-    return (
-      <Login
-        onLogin={(name) => {
-          localStorage.setItem("scenelab-user", name);
-          setUserId(name);
-        }}
-      />
-    );
-  }
+  useEffect(() => {
+    api
+      .authMe()
+      .then(setUser)
+      .catch(() => setUser(null))
+      .finally(() => setLoading(false));
+  }, []);
 
+  if (loading) return <div className="center"><p className="muted">Loading…</p></div>;
+  if (!user) return <Login onLogin={setUser} />;
+
+  const userId = user.id;
   return (
     <Routes>
       <Route
@@ -28,46 +30,85 @@ export default function App() {
         element={
           <Gallery
             userId={userId}
+            user={user}
             onLogout={() => {
-              localStorage.removeItem("scenelab-user");
-              setUserId("");
+              void api.logout().catch(() => undefined);
+              setUser(null);
             }}
           />
         }
       />
-      <Route path="/projects/:projectId" element={<CanvasRoute userId={userId} />} />
+      <Route path="/projects/:projectId" element={<CanvasRoute userId={userId} user={user} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
 }
 
-function CanvasRoute({ userId }: { userId: string }) {
+function CanvasRoute({ userId, user }: { userId: string; user: SessionUser }) {
   const { projectId } = useParams();
   if (!projectId) return <Navigate to="/" replace />;
-  return <Canvas projectId={projectId} userId={userId} />;
+  return <Canvas projectId={projectId} userId={userId} user={user} />;
 }
 
-function Login({ onLogin }: { onLogin: (name: string) => void }) {
-  const [name, setName] = useState("");
+function Login({ onLogin }: { onLogin: (user: SessionUser) => void }) {
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [devCode, setDevCode] = useState<string>("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const send = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const result = await api.sendCode(email.trim());
+      if (result.devCode) setDevCode(result.devCode);
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const verify = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      onLogin(await api.verifyCode(email.trim(), code.trim()));
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="center">
-      <form
-        className="card login"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (name.trim()) onLogin(name.trim());
-        }}
-      >
+      <form className="card login" onSubmit={code ? verify : send}>
         <h1>scenelab</h1>
-        <p className="muted">Pick a template, make a short film on a virtax sandbox.</p>
-        <input value={name} onChange={(event) => setName(event.target.value)} placeholder="your name" autoFocus />
-        <button type="submit">Enter</button>
+        <p className="muted">Sign in with your email. New accounts start with $1 of credit.</p>
+        <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoFocus />
+        {code ? (
+          <input value={code} onChange={(event) => setCode(event.target.value)} placeholder="6-digit code" />
+        ) : undefined}
+        {devCode ? <p className="muted small">dev code: {devCode}</p> : undefined}
+        {error ? <p className="error">{error}</p> : undefined}
+        <button type="submit" disabled={busy || !email.trim() || (code ? code.trim().length !== 6 : false)}>
+          {busy ? "…" : code ? "Verify" : "Send code"}
+        </button>
+        {code ? (
+          <button type="button" onClick={() => { setCode(""); setDevCode(""); }}>
+            Change email
+          </button>
+        ) : undefined}
       </form>
     </div>
   );
 }
 
-function Gallery({ userId, onLogout }: { userId: string; onLogout: () => void }) {
+function Gallery({ userId, user, onLogout }: { userId: string; user: SessionUser; onLogout: () => void }) {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -107,7 +148,8 @@ function Gallery({ userId, onLogout }: { userId: string; onLogout: () => void })
     <div className="page">
       <header className="topbar">
         <strong>scenelab</strong>
-        <span className="muted">{userId}</span>
+        <span className="muted">{user.email}</span>
+        <span className="chip">${(user.creditCents / 100).toFixed(2)}</span>
         <button onClick={onLogout}>Log out</button>
       </header>
 
@@ -177,7 +219,7 @@ function Gallery({ userId, onLogout }: { userId: string; onLogout: () => void })
   );
 }
 
-function Canvas({ projectId, userId }: { projectId: string; userId: string }) {
+function Canvas({ projectId, userId, user }: { projectId: string; userId: string; user: SessionUser }) {
   const navigate = useNavigate();
   const [project, setProject] = useState<Project>();
   const [stories, setStories] = useState<Story[]>([]);
@@ -288,6 +330,7 @@ function Canvas({ projectId, userId }: { projectId: string; userId: string }) {
         <span className="muted">
           {project?.aspectRatio} {project?.resolution}
         </span>
+        <span className="chip">${(user.creditCents / 100).toFixed(2)}</span>
         <span className="spacer" />
         <button
           disabled={busy === "render"}
@@ -434,7 +477,7 @@ function Canvas({ projectId, userId }: { projectId: string; userId: string }) {
                 {sending ? "…" : "Send"}
               </button>
             </div>
-            <p className="muted small">Logged in as {userId}. Actions: generate refs/takes in the canvas.</p>
+            <p className="muted small">Signed in as {user.email}. Actions: generate refs/takes in the canvas.</p>
           </section>
 
           <SandboxPanel
