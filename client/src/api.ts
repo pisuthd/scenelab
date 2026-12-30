@@ -1,0 +1,161 @@
+export interface Template {
+  id: string;
+  name: string;
+  description: string;
+  skills: string[];
+  defaults: { aspectRatio: string; resolution: string; duration: number };
+}
+
+export interface Project {
+  id: string;
+  userId: string;
+  name: string;
+  logline?: string;
+  genre?: string;
+  style?: string;
+  aspectRatio: string;
+  resolution: string;
+  templateId?: string;
+}
+
+export interface Story {
+  id: string;
+  projectId: string;
+  title: string;
+  summary?: string;
+  order: number;
+}
+
+export interface Scene {
+  id: string;
+  projectId: string;
+  storyId: string;
+  title: string;
+  description?: string;
+  location?: string;
+  cast: string[];
+  duration: number;
+  ratio: string;
+  prompt: string;
+  promptStatus: "draft" | "approved";
+  order: number;
+}
+
+export interface Element {
+  id: string;
+  projectId: string;
+  type: "character" | "location" | "prop";
+  name: string;
+  look?: string;
+  voice?: string;
+  refs: string[];
+  token: string;
+}
+
+export interface Take {
+  id: string;
+  sceneId: string;
+  takeNo: number;
+  status: "pending" | "running" | "completed" | "failed";
+  jobId?: string;
+  videoUrl?: string;
+  videoPath?: string;
+  error?: string;
+  selected: boolean;
+}
+
+export interface Cut {
+  id: string;
+  projectId: string;
+  entries: Array<{ sceneId: string; takeId: string; in: number; out: number }>;
+  status: "draft" | "rendered";
+  output?: string;
+}
+
+export interface SandboxRow {
+  userId: string;
+  machineId: string;
+  name: string;
+  network?: string;
+  portId?: string;
+  endpoint?: string;
+  phase: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface Overview {
+  machines: unknown[];
+  disks: unknown[];
+  points: unknown[];
+  networks: unknown[];
+  hosts: unknown[];
+  ports: unknown[];
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`/api${path}`, {
+    ...init,
+    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+  });
+  const text = await response.text();
+  if (!response.ok) throw new Error(text.slice(0, 300) || `${response.status}`);
+  return text ? (JSON.parse(text) as T) : (undefined as T);
+}
+
+export const api = {
+  templates: () => request<Template[]>("/templates"),
+  projects: (userId: string) => request<Project[]>(`/projects?userId=${encodeURIComponent(userId)}`),
+  createProject: (body: { userId: string; name: string; templateId?: string }) =>
+    request<Project>("/projects", { method: "POST", body: JSON.stringify(body) }),
+  project: (id: string) => request<Project>(`/projects/${id}`),
+  stories: (id: string) => request<Story[]>(`/projects/${id}/stories`),
+  addStory: (id: string, title: string) =>
+    request<Story>(`/projects/${id}/stories`, { method: "POST", body: JSON.stringify({ title }) }),
+  scenes: (id: string) => request<Scene[]>(`/projects/${id}/scenes`),
+  addScene: (id: string, body: Record<string, unknown>) =>
+    request<Scene>(`/projects/${id}/scenes`, { method: "POST", body: JSON.stringify(body) }),
+  patchScene: (id: string, body: Record<string, unknown>) =>
+    request<Scene>(`/scenes/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  elements: (id: string) => request<Element[]>(`/projects/${id}/elements`),
+  addElement: (id: string, body: Record<string, unknown>) =>
+    request<Element>(`/projects/${id}/elements`, { method: "POST", body: JSON.stringify(body) }),
+  generateRef: (projectId: string, elementId: string) =>
+    request<{ path: string; url: string }>(
+      `/projects/${projectId}/elements/${elementId}/ref`,
+      { method: "POST", body: "{}" },
+    ),
+  takes: (sceneId: string) => request<Take[]>(`/scenes/${sceneId}/takes`),
+  addTake: (sceneId: string) =>
+    request<Take[]>(`/scenes/${sceneId}/takes`, { method: "POST", body: JSON.stringify({ count: 1 }) }),
+  generateTake: (sceneId: string, takeId: string) =>
+    request<Take>(`/scenes/${sceneId}/takes/${takeId}/generate`, { method: "POST" }),
+  selectTake: (sceneId: string, takeId: string) =>
+    request<Take>(`/takes/${takeId}/select`, { method: "POST", body: JSON.stringify({ sceneId }) }),
+  cut: (projectId: string) => request<Cut>(`/projects/${projectId}/cut`, { method: "POST" }),
+  render: (projectId: string) =>
+    request<Cut & { url: string }>(`/projects/${projectId}/render`, { method: "POST" }),
+  chat: (projectId: string, text: string) =>
+    request<{ runId: string; conversationId: string }>(`/projects/${projectId}/chat`, {
+      method: "POST",
+      body: JSON.stringify({ text }),
+    }),
+  sandbox: async (userId: string): Promise<SandboxRow | null> => {
+    try {
+      return await request<SandboxRow>(`/sandboxes/${encodeURIComponent(userId)}`);
+    } catch {
+      return null;
+    }
+  },
+  bootSandbox: (userId: string) =>
+    request<SandboxRow>("/sandboxes/boot", { method: "POST", body: JSON.stringify({ userId }) }),
+  suspendSandbox: (userId: string) =>
+    request<SandboxRow>(`/sandboxes/${encodeURIComponent(userId)}/suspend`, { method: "POST" }),
+  resumeSandbox: (userId: string) =>
+    request<SandboxRow>(`/sandboxes/${encodeURIComponent(userId)}/resume`, { method: "POST" }),
+  overview: () => request<Overview>("/overview"),
+};
+
+export function assetUrl(projectId: string, relative: string): string {
+  return `/api/projects/${projectId}/assets/${relative.split("/").map(encodeURIComponent).join("/")}`;
+}

@@ -7,7 +7,8 @@
     "backend-cdk",
     "app",
     "scripts",
-    "server"
+    "server",
+    "client"
   ],
   "scripts": {
     "synth": "npm run synth -w backend-cdk",
