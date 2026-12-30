@@ -1,4 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { api, assetUrl, type Cut, type Element, type Overview, type Project, type SandboxRow, type Scene, type Story, type Take, type Template } from "./api";
 
 interface ChatMessage {
@@ -8,7 +9,6 @@ interface ChatMessage {
 
 export default function App() {
   const [userId, setUserId] = useState<string>(() => localStorage.getItem("scenelab-user") ?? "");
-  const [projectId, setProjectId] = useState<string>("");
 
   if (!userId) {
     return (
@@ -20,19 +20,31 @@ export default function App() {
       />
     );
   }
-  if (!projectId) {
-    return (
-      <Gallery
-        userId={userId}
-        onOpen={setProjectId}
-        onLogout={() => {
-          localStorage.removeItem("scenelab-user");
-          setUserId("");
-        }}
+
+  return (
+    <Routes>
+      <Route
+        path="/"
+        element={
+          <Gallery
+            userId={userId}
+            onLogout={() => {
+              localStorage.removeItem("scenelab-user");
+              setUserId("");
+            }}
+          />
+        }
       />
-    );
-  }
-  return <Canvas projectId={projectId} userId={userId} onBack={() => setProjectId("")} />;
+      <Route path="/projects/:projectId" element={<CanvasRoute userId={userId} />} />
+      <Route path="*" element={<Navigate to="/" replace />} />
+    </Routes>
+  );
+}
+
+function CanvasRoute({ userId }: { userId: string }) {
+  const { projectId } = useParams();
+  if (!projectId) return <Navigate to="/" replace />;
+  return <Canvas projectId={projectId} userId={userId} />;
 }
 
 function Login({ onLogin }: { onLogin: (name: string) => void }) {
@@ -55,7 +67,8 @@ function Login({ onLogin }: { onLogin: (name: string) => void }) {
   );
 }
 
-function Gallery({ userId, onOpen, onLogout }: { userId: string; onOpen: (id: string) => void; onLogout: () => void }) {
+function Gallery({ userId, onLogout }: { userId: string; onLogout: () => void }) {
+  const navigate = useNavigate();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [name, setName] = useState("");
@@ -82,7 +95,7 @@ function Gallery({ userId, onOpen, onLogout }: { userId: string; onOpen: (id: st
     setError("");
     try {
       const project = await api.createProject({ userId, name: name.trim(), templateId });
-      onOpen(project.id);
+      navigate(`/projects/${project.id}`);
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -151,12 +164,12 @@ function Gallery({ userId, onOpen, onLogout }: { userId: string; onOpen: (id: st
         {projects.length === 0 && <p className="muted">None yet.</p>}
         <div className="grid">
           {projects.map((project) => (
-            <button key={project.id} className="card link" onClick={() => onOpen(project.id)}>
+            <Link key={project.id} to={`/projects/${project.id}`} className="card link">
               <h3>{project.name}</h3>
               <p className="muted">
                 {project.templateId ?? "blank"} · {project.aspectRatio} {project.resolution}
               </p>
-            </button>
+            </Link>
           ))}
         </div>
       </section>
@@ -164,7 +177,8 @@ function Gallery({ userId, onOpen, onLogout }: { userId: string; onOpen: (id: st
   );
 }
 
-function Canvas({ projectId, userId, onBack }: { projectId: string; userId: string; onBack: () => void }) {
+function Canvas({ projectId, userId }: { projectId: string; userId: string }) {
+  const navigate = useNavigate();
   const [project, setProject] = useState<Project>();
   const [stories, setStories] = useState<Story[]>([]);
   const [scenes, setScenes] = useState<Scene[]>([]);
@@ -176,6 +190,7 @@ function Canvas({ projectId, userId, onBack }: { projectId: string; userId: stri
   const [selectedScene, setSelectedScene] = useState<string>("");
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [notFound, setNotFound] = useState(false);
   const [renderUrl, setRenderUrl] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatText, setChatText] = useState("");
@@ -202,7 +217,12 @@ function Canvas({ projectId, userId, onBack }: { projectId: string; userId: stri
   };
 
   useEffect(() => {
-    void load().catch((cause) => setError(String(cause)));
+    setNotFound(false);
+    void load().catch((cause) => {
+      const message = String(cause);
+      setError(message);
+      if (message.includes("404")) setNotFound(true);
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
@@ -263,7 +283,7 @@ function Canvas({ projectId, userId, onBack }: { projectId: string; userId: stri
   return (
     <div className="page canvas">
       <header className="topbar">
-        <button onClick={onBack}>← Projects</button>
+        <button onClick={() => navigate("/")}>← Projects</button>
         <strong>{project?.name ?? "…"}</strong>
         <span className="muted">
           {project?.aspectRatio} {project?.resolution}
@@ -282,7 +302,13 @@ function Canvas({ projectId, userId, onBack }: { projectId: string; userId: stri
         </button>
       </header>
 
-      {error && <p className="error">{error}</p>}
+      {notFound ? (
+        <p className="card">
+          Project not found. <Link to="/">Back to projects</Link>
+        </p>
+      ) : (
+        error && <p className="error">{error}</p>
+      )}
       {busy === "render" && <p className="muted">Rendering cut…</p>}
 
       {renderUrl && (
