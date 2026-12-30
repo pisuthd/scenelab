@@ -29,12 +29,26 @@ export async function openClient(config: AppConfig): Promise<Client> {
   return connect({ endpoint, apiKey });
 }
 
+let sharedClient: Client | undefined;
+let sharing = false;
+
+/** Reuse one gRPC connection for the whole process (used by the server). */
+export function enableSharedClient(): void {
+  sharing = true;
+}
+
+async function clientFor(config: AppConfig): Promise<Client> {
+  if (!sharing) return openClient(config);
+  if (!sharedClient) sharedClient = await openClient(config);
+  return sharedClient;
+}
+
 export async function withClient<T>(config: AppConfig, run: (client: Client) => Promise<T>): Promise<T> {
-  const client = await openClient(config);
+  const client = await clientFor(config);
   try {
     return await run(client);
   } finally {
-    await client.close();
+    if (!sharing) await client.close();
   }
 }
 
@@ -46,8 +60,13 @@ export const listNetworks = (config: AppConfig) => withClient(config, (client) =
 export const removeNetwork = (config: AppConfig, network: string) =>
   withClient(config, (client) => client.network.remove(asRef(network)));
 
-export const diskFromImage = (config: AppConfig, image: string, name?: string) =>
-  withClient(config, (client) => client.disk.fromImage(image, name ? { name } : {}, { wait: true }));
+export const diskFromImage = (config: AppConfig, image: string, name?: string, credentials?: { username: string; password: string }) =>
+  withClient(config, (client) => {
+    const options: Record<string, unknown> = {};
+    if (name) options.name = name;
+    if (credentials) options.credentials = credentials;
+    return client.disk.fromImage(image, options, { wait: true });
+  });
 
 export const copyDisk = (config: AppConfig, disk: string, name?: string) =>
   withClient(config, (client) => client.disk.copy(asRef(disk), name ? { name } : {}, { wait: true }));
@@ -59,12 +78,15 @@ export const removeDisk = (config: AppConfig, disk: string) =>
 
 export interface CreateMachineOptions {
   name: string;
-  image: string;
+  image?: string;
+  fromDisk?: string;
   cpus?: number;
   memory?: number;
   network?: string;
   command?: string[];
   args?: string[];
+  env?: Record<string, string>;
+  credentials?: { username: string; password: string };
   disks?: Array<{ name: string; disk: string; mountAt?: string }>;
 }
 
@@ -83,9 +105,12 @@ export const createMachine = (config: AppConfig, options: CreateMachineOptions) 
       name: options.name,
       cpus: options.cpus ?? 1,
       memory: options.memory ?? GiB(1),
-      from: await client.image.oci(options.image),
+      from: options.fromDisk
+        ? await client.image.oci(asRef(options.fromDisk))
+        : await client.image.oci(options.image ?? "", options.credentials ? { credentials: options.credentials } : {}),
       command: options.command,
       args: options.args,
+      env: options.env,
       devices,
     });
     return client.machine.until(machine, "running");
@@ -96,40 +121,26 @@ export const getMachine = (config: AppConfig, machine: string) =>
 
 export const listMachines = (config: AppConfig) => withClient(config, (client) => client.machine.list());
 
-export const startMachine = async (config: AppConfig, machine: string) => {
-  await withClient(config, (client) => client.machine.start(asRef(machine), { wait: true }));
-  return getMachine(config, machine);
-};
+export const startMachine = (config: AppConfig, machine: string) =>
+  withClient(config, (client) => client.machine.start(asRef(machine), { wait: true }));
 
-export const stopMachine = async (config: AppConfig, machine: string) => {
-  await withClient(config, (client) => client.machine.stop(asRef(machine), { wait: true }));
-  return getMachine(config, machine);
-};
+export const stopMachine = (config: AppConfig, machine: string) =>
+  withClient(config, (client) => client.machine.stop(asRef(machine), { wait: true }));
 
-export const pauseMachine = async (config: AppConfig, machine: string) => {
-  await withClient(config, (client) => client.machine.pause(asRef(machine), { wait: true }));
-  return getMachine(config, machine);
-};
+export const pauseMachine = (config: AppConfig, machine: string) =>
+  withClient(config, (client) => client.machine.pause(asRef(machine), { wait: true }));
 
-export const resumeMachine = async (config: AppConfig, machine: string) => {
-  await withClient(config, (client) => client.machine.resume(asRef(machine), { wait: true }));
-  return getMachine(config, machine);
-};
+export const resumeMachine = (config: AppConfig, machine: string) =>
+  withClient(config, (client) => client.machine.resume(asRef(machine), { wait: true }));
 
-export const hibernateMachine = async (config: AppConfig, machine: string) => {
-  await withClient(config, (client) => client.machine.hibernate(asRef(machine), { wait: true }));
-  return getMachine(config, machine);
-};
+export const hibernateMachine = (config: AppConfig, machine: string) =>
+  withClient(config, (client) => client.machine.hibernate(asRef(machine), { wait: true }));
 
-export const wakeMachine = async (config: AppConfig, machine: string) => {
-  await withClient(config, (client) => client.machine.wake(asRef(machine), { wait: true }));
-  return getMachine(config, machine);
-};
+export const wakeMachine = (config: AppConfig, machine: string) =>
+  withClient(config, (client) => client.machine.wake(asRef(machine), { wait: true }));
 
-export const moveMachine = async (config: AppConfig, machine: string, to: string) => {
-  await withClient(config, (client) => client.machine.move(asRef(machine), { to }));
-  return getMachine(config, machine);
-};
+export const moveMachine = (config: AppConfig, machine: string, to: string) =>
+  withClient(config, (client) => client.machine.move(asRef(machine), { to }));
 
 export const execMachine = async (config: AppConfig, machine: string, command: string[]) => {
   const result = await withClient(config, (client) => client.machine.exec(asRef(machine), command));

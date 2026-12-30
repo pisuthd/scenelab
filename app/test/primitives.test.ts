@@ -55,10 +55,10 @@ test("infra flow on the fake control plane", async () => {
   const fork = await forkFromPoint(config, point.id, { name: "web-2", network: network.id });
   expect(fork.id).not.toBe(machine.id);
 
-  const hibernated = await hibernateMachine(config, fork.id);
-  expect(hibernated.phase).toBe("hibernated");
-  const woken = await wakeMachine(config, fork.id);
-  expect(woken.phase).toBe("running");
+  await hibernateMachine(config, fork.id);
+  expect((await getMachine(config, fork.id)).phase).toBe("hibernated");
+  await wakeMachine(config, fork.id);
+  expect((await getMachine(config, fork.id)).phase).toBe("running");
 
   const moved = await moveMachine(config, machine.id, "worker-2");
   expect(moved.id).toBe(machine.id);
