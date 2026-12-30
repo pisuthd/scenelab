@@ -27,7 +27,8 @@
     "sandbox:6": "tsx sandbox/6-suspend.ts",
     "sandbox:7": "tsx sandbox/7-resume.ts",
     "sandbox:8": "tsx sandbox/8-terminate.ts",
-    "sandbox:9": "tsx sandbox/9-teardown.ts"
+    "sandbox:9": "tsx sandbox/9-teardown.ts",
+    "scene:0": "tsx scene/0-bootstrap-template.ts"
   },
   "devDependencies": {
     "@types/node": "^22",

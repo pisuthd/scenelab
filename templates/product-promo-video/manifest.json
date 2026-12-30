@@ -1,0 +1,12 @@
+{
+  "id": "product-promo-video",
+  "name": "Product Promo Video",
+  "description": "Turn product details and images into a polished commercial that highlights key selling points.",
+  "skills": ["Product Promo Video", "media-generation", "prompt-writing"],
+  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 5 },
+  "scaffold": {
+    "stories": [{ "title": "Product story", "summary": "" }],
+    "scenes": [],
+    "elements": [{ "type": "prop", "name": "Product" }]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "id": "happywan-fashion-ad",
+  "name": "HappyWan Fashion Ad Producer",
+  "description": "Upload product images, brand assets and a script to generate fashion TVCs with a locked visual tone.",
+  "skills": [
+    "HappyWan Fashion Ad Producer",
+    "composition-delivery",
+    "creative-device",
+    "film-style-library",
+    "media-generation",
+    "prompt-writing",
+    "storyboard-timing"
+  ],
+  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 5 },
+  "scaffold": {
+    "stories": [{ "title": "Brand film", "summary": "" }],
+    "scenes": [],
+    "elements": [{ "type": "prop", "name": "Product" }]
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "id": "script-to-video",
+  "name": "Script to Video",
+  "description": "Turn an uploaded script into a finished short film with performances, shots, dialogue and editing.",
+  "skills": ["Script-to-Video", "Media Generation", "Prompt Writing", "Composition Delivery"],
+  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 5 },
+  "scaffold": {
+    "stories": [{ "title": "Act 1", "summary": "" }],
+    "scenes": [],
+    "elements": []
+  }
+}

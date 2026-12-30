@@ -1,0 +1,12 @@
+{
+  "id": "blank-film",
+  "name": "Blank Film",
+  "description": "A minimal, pre-skilled film workspace: one story, an empty scene list and no preset assets.",
+  "skills": ["Blank Film"],
+  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 5 },
+  "scaffold": {
+    "stories": [{ "title": "Story 1", "summary": "" }],
+    "scenes": [],
+    "elements": []
+  }
+}
