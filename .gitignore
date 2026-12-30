@@ -7,6 +7,7 @@ cdk.out/
 /cluster/
 *.pem
 .last-*.json
+/server/data/
 
 # CDK generated context (account-specific)
 backend-cdk/cdk.context.json
@@ -15,3 +16,4 @@ backend-cdk/cdk.context.json
 plan.md
 spike-results.md
 spike/
+intra-results.md
