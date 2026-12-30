@@ -16,7 +16,18 @@
     "cluster:8": "tsx cluster/8-hibernate.ts",
     "cluster:9": "tsx cluster/9-move.ts",
     "cluster:10": "tsx cluster/10-host.ts",
-    "cluster:11": "tsx cluster/11-teardown.ts"
+    "cluster:11": "tsx cluster/11-teardown.ts",
+    "cluster:12": "tsx cluster/12-allow-admin.ts",
+    "sandbox:0": "tsx sandbox/0-build-image.ts",
+    "sandbox:1": "tsx sandbox/1-boot.ts",
+    "sandbox:2": "tsx sandbox/2-status.ts",
+    "sandbox:3": "tsx sandbox/3-chat.ts",
+    "sandbox:4": "tsx sandbox/4-voice-tts.ts",
+    "sandbox:5": "tsx sandbox/5-voice-transcribe.ts",
+    "sandbox:6": "tsx sandbox/6-suspend.ts",
+    "sandbox:7": "tsx sandbox/7-resume.ts",
+    "sandbox:8": "tsx sandbox/8-terminate.ts",
+    "sandbox:9": "tsx sandbox/9-teardown.ts"
   },
   "devDependencies": {
     "@types/node": "^22",
