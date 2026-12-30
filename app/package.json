@@ -1,0 +1,15 @@
+{
+  "name": "scenelab-app",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "scenelab helpers: prerequisites, preflight, install, connect.",
+  "scripts": {
+    "build": "tsc"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "tsx": "^4.19.0",
+    "typescript": "~5.9.0"
+  }
+}
