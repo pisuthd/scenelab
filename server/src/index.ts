@@ -1,13 +1,16 @@
 import http from "node:http";
 import express, { type ErrorRequestHandler } from "express";
 import { WebSocketServer } from "ws";
+import { ensureAdminAccess } from "../../app/src/cluster.js";
+import { enableSharedClient } from "../../app/src/primitives.js";
 import { api } from "./app.js";
 import { closeClient } from "./client.js";
-import { host, port, token } from "./config.js";
+import { config, host, port, token } from "./config.js";
 import { HttpError } from "./errors.js";
 import { addSubscriber, keepStreaming, removeSubscriber, sendHello } from "./events.js";
 
 const app = express();
+enableSharedClient();
 app.use(express.json());
 
 app.use((req, res, next) => {
@@ -51,6 +54,12 @@ sockets.on("connection", (socket, req) => {
 server.listen(port, host, () => {
   console.log(`scenelab server listening on http://${host}:${port}`);
 });
+
+void ensureAdminAccess(config).catch((error) => console.error("admin access:", error));
+const adminRefresh = setInterval(() => {
+  void ensureAdminAccess(config).catch(() => undefined);
+}, 10 * 60_000);
+adminRefresh.unref?.();
 
 void keepStreaming();
 

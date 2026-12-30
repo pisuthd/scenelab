@@ -2,6 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import * as p from "../../app/src/primitives.js";
 import { config } from "./config.js";
 import { HttpError } from "./errors.js";
+import * as sb from "./sandboxes.js";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
 
@@ -10,11 +11,24 @@ const wrap =
   (req: Request, res: Response, next: NextFunction): void => {
     handler(req, res)
       .then((value) => {
+        if (res.headersSent) return;
         if (value === undefined) res.status(204).end();
         else res.json(value);
       })
       .catch(next);
   };
+
+async function readRawBody(req: Request, limit = 8 * 1024 * 1024): Promise<Buffer> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    const buffer = chunk as Buffer;
+    size += buffer.length;
+    if (size > limit) throw new HttpError(413, "body too large");
+    chunks.push(buffer);
+  }
+  return Buffer.concat(chunks);
+}
 
 const id = (req: Request): string => req.params.id;
 
@@ -238,6 +252,119 @@ api.post(
 api.delete(
   "/ports/:id",
   wrap(async (req) => p.releasePort(config, id(req))),
+);
+
+api.get(
+  "/sandboxes",
+  wrap(async () => sb.listSandboxes()),
+);
+
+api.post(
+  "/sandboxes/boot",
+  wrap(async (req) => {
+    const userId = String(req.body?.userId ?? "").trim();
+    if (!userId) throw new HttpError(400, "missing userId");
+    return sb.bootSandbox(userId);
+  }),
+);
+
+api.get(
+  "/sandboxes/:userId",
+  wrap(async (req) => {
+    const row = await sb.statusSandbox(req.params.userId);
+    if (!row) throw new HttpError(404, "no sandbox");
+    return row;
+  }),
+);
+
+api.post(
+  "/sandboxes/:userId/suspend",
+  wrap(async (req) => sb.suspendSandbox(req.params.userId)),
+);
+
+api.post(
+  "/sandboxes/:userId/resume",
+  wrap(async (req) => sb.resumeSandbox(req.params.userId)),
+);
+
+api.post(
+  "/sandboxes/:userId/terminate",
+  wrap(async (req) => sb.terminateSandbox(req.params.userId)),
+);
+
+api.post(
+  "/sandboxes/:userId/chat",
+  wrap(async (req) => {
+    const text = String(req.body?.text ?? "").trim();
+    if (!text) throw new HttpError(400, "missing text");
+    return sb.chat(req.params.userId, text);
+  }),
+);
+
+api.get(
+  "/sandboxes/:userId/stream/:runId",
+  wrap(async (req, res) => {
+    const endpoint = await sb.requireEndpoint(req.params.userId);
+    const upstream = await fetch(`${endpoint}/stream/${req.params.runId}`);
+    if (!upstream.ok || !upstream.body) {
+      res.writeHead(upstream.status);
+      return res.end();
+    }
+    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    const reader = upstream.body.getReader();
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        res.write(Buffer.from(value));
+      }
+    } finally {
+      reader.releaseLock();
+    }
+    return res.end();
+  }),
+);
+
+api.post(
+  "/sandboxes/:userId/voice/tts",
+  wrap(async (req, res) => {
+    const endpoint = await sb.requireEndpoint(req.params.userId);
+    const body = JSON.stringify({
+      text: req.body?.text,
+      voiceId: req.body?.voiceId,
+      modelId: req.body?.modelId,
+    });
+    const upstream = await fetch(`${endpoint}/voice/tts`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body,
+    });
+    const audio = Buffer.from(await upstream.arrayBuffer());
+    res.writeHead(upstream.status, {
+      "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
+      "content-length": audio.length,
+    });
+    return res.end(audio);
+  }),
+);
+
+api.post(
+  "/sandboxes/:userId/voice/transcribe",
+  wrap(async (req, res) => {
+    const endpoint = await sb.requireEndpoint(req.params.userId);
+    const wav = await readRawBody(req);
+    const upstream = await fetch(`${endpoint}/voice/transcribe`, {
+      method: "POST",
+      headers: { "content-type": "audio/wav" },
+      body: wav,
+    });
+    const text = await upstream.text();
+    res.writeHead(upstream.status, {
+      "content-type": upstream.headers.get("content-type") ?? "application/json",
+      "content-length": Buffer.byteLength(text),
+    });
+    return res.end(text);
+  }),
 );
 
 api.post(

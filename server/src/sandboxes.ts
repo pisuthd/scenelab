@@ -1,0 +1,249 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
+import { MiB } from "virtax";
+import { parseClusterToml } from "../../app/src/cluster.js";
+import * as p from "../../app/src/primitives.js";
+import { config } from "./config.js";
+
+export interface SandboxRow {
+  userId: string;
+  machineId: string;
+  name: string;
+  network?: string;
+  portId?: string;
+  endpoint?: string;
+  phase: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+const dataDir = process.env.SCENELAB_SERVER_DATA_DIR ?? path.resolve(process.cwd(), "data");
+const dataFile = path.join(dataDir, "sandboxes.json");
+
+function loadRows(): Record<string, SandboxRow> {
+  try {
+    return JSON.parse(fs.readFileSync(dataFile, "utf8")) as Record<string, SandboxRow>;
+  } catch {
+    return {};
+  }
+}
+
+function saveRows(rows: Record<string, SandboxRow>): void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(dataFile, `${JSON.stringify(rows, null, 2)}\n`, "utf8");
+}
+
+function ingressHost(): string | undefined {
+  if (process.env.SCENELAB_INGRESS_PUBLIC_IP) return process.env.SCENELAB_INGRESS_PUBLIC_IP;
+  const tomlPath = path.join(config.clusterDir, "cluster.toml");
+  if (!fs.existsSync(tomlPath)) return undefined;
+  const ingress = parseClusterToml(fs.readFileSync(tomlPath, "utf8")).find((node) => node.role === "ingress");
+  return ingress?.ssh.replace(/^[^@]+@/, "");
+}
+
+async function ensureNetwork(): Promise<string | undefined> {
+  const wanted = process.env.SCENELAB_SANDBOX_NETWORK;
+  if (wanted) return wanted;
+  const networks = await p.listNetworks(config);
+  const found = networks.find((network) => network.name === "sandboxes");
+  if (found) return found.id;
+  const created = await p.createNetwork(config, "sandboxes");
+  return created.id;
+}
+
+async function configure(endpoint: string, userId: string): Promise<void> {
+  const secrets: Record<string, string> = {};
+  for (const name of ["PROVIDER_API_KEY", "PROVIDER_BASE_URL", "PROVIDER_MODEL", "ELEVENLABS_API_KEY", "META_API_KEY"]) {
+    const value = process.env[name];
+    if (value) secrets[name] = value;
+  }
+  const response = await fetch(`${endpoint}/configure`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      userId,
+      name: `agent-${userId}`,
+      apiUrl: process.env.PROVIDER_BASE_URL,
+      model: process.env.PROVIDER_MODEL,
+      secrets,
+    }),
+  });
+  if (!response.ok) {
+    throw new Error(`configure ${endpoint} failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  }
+}
+
+function requireImage(): string {
+  const image = process.env.SCENELAB_SANDBOX_IMAGE;
+  if (!image) throw new Error("SCENELAB_SANDBOX_IMAGE is not set");
+  return image;
+}
+
+function readTokenFile(): string | undefined {
+  const file = path.join(config.clusterDir, "ghcr-token.txt");
+  try {
+    return fs.readFileSync(file, "utf8").trim() || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+interface TemplateRow {
+  image: string;
+  diskId: string;
+  createdAt: string;
+}
+
+function templateFile(): string {
+  return path.join(dataDir, "sandbox-template.json");
+}
+
+function readTemplate(): TemplateRow | undefined {
+  try {
+    return JSON.parse(fs.readFileSync(templateFile(), "utf8")) as TemplateRow;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveTemplate(row: TemplateRow): void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(templateFile(), `${JSON.stringify(row, null, 2)}\n`, "utf8");
+}
+
+async function ensureTemplate(image: string): Promise<string> {
+  const existing = readTemplate();
+  if (existing && existing.image === image) return existing.diskId;
+  const disk = await p.diskFromImage(config, image, "sandbox-template", registryCredentials(image));
+  const row: TemplateRow = { image, diskId: disk.id, createdAt: new Date().toISOString() };
+  saveTemplate(row);
+  return disk.id;
+}
+
+function registryCredentials(image: string): { username: string; password: string } | undefined {
+  if (!image.startsWith("ghcr.io/")) return undefined;
+  const password = process.env.SCENELAB_GHCR_TOKEN ?? readTokenFile();
+  if (!password) return undefined;
+  return { username: process.env.SCENELAB_GHCR_USERNAME ?? "pisuthd", password };
+}
+
+export async function bootSandbox(userId: string): Promise<SandboxRow> {
+  const rows = loadRows();
+  const existing = rows[userId];
+  if (existing) {
+    const machine = await p.getMachine(config, existing.machineId).catch(() => undefined);
+    if (machine) {
+      const row = { ...existing, phase: machine.phase, updatedAt: new Date().toISOString() };
+      rows[userId] = row;
+      saveRows(rows);
+      return row;
+    }
+  }
+
+  const image = requireImage();
+  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "user";
+  const network = await ensureNetwork();
+  const templateId = await ensureTemplate(image);
+  const clone = await p.copyDisk(config, templateId, `sandbox-${safe}-boot`);
+  const machine = await p.createMachine(config, {
+    name: `sandbox-${safe}`,
+    fromDisk: clone.id,
+    cpus: 1,
+    memory: MiB(512),
+    network,
+    env: {
+      PORT: "8080",
+      WORKSPACE_DIR: "/srv/computer/workspace",
+      AGENT_USER_ID: userId,
+      AGENT_NAME: `agent-${safe}`,
+    },
+  });
+
+  const port = await p.allocatePort(
+    config,
+    process.env.SCENELAB_SANDBOX_RANGE ?? "ports",
+    { machine: machine.id, net: "eth0", port: 8080 },
+    `sandbox-${safe}`,
+  );
+  const host = ingressHost();
+  if (!host) throw new Error("no ingress host: set SCENELAB_INGRESS_PUBLIC_IP or run from cluster.toml");
+  const endpoint = `http://${host}:${port.port}`;
+  await configure(endpoint, userId);
+
+  const row: SandboxRow = {
+    userId,
+    machineId: machine.id,
+    name: machine.name ?? `sandbox-${safe}`,
+    network,
+    portId: port.id,
+    endpoint,
+    phase: "running",
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+  };
+  rows[userId] = row;
+  saveRows(rows);
+  return row;
+}
+
+export async function statusSandbox(userId: string): Promise<SandboxRow | undefined> {
+  const row = loadRows()[userId];
+  if (!row) return undefined;
+  const machine = await p.getMachine(config, row.machineId).catch(() => undefined);
+  return machine ? { ...row, phase: machine.phase } : row;
+}
+
+export async function listSandboxes(): Promise<SandboxRow[]> {
+  return Object.values(loadRows());
+}
+
+async function storePhase(row: SandboxRow, phase: string): Promise<SandboxRow> {
+  const rows = loadRows();
+  const updated = { ...row, phase, updatedAt: new Date().toISOString() };
+  rows[row.userId] = updated;
+  saveRows(rows);
+  return updated;
+}
+
+export async function suspendSandbox(userId: string): Promise<SandboxRow> {
+  const row = loadRows()[userId];
+  if (!row) throw new Error("no sandbox for user");
+  await p.hibernateMachine(config, row.machineId);
+  return storePhase(row, "hibernated");
+}
+
+export async function resumeSandbox(userId: string): Promise<SandboxRow> {
+  const row = loadRows()[userId];
+  if (!row) throw new Error("no sandbox for user");
+  await p.wakeMachine(config, row.machineId);
+  return storePhase(row, "running");
+}
+
+export async function terminateSandbox(userId: string): Promise<{ ok: true; userId: string }> {
+  const rows = loadRows();
+  const row = rows[userId];
+  if (!row) return { ok: true, userId };
+  await p.stopMachine(config, row.machineId).catch(() => undefined);
+  await p.removeMachine(config, row.machineId, "all").catch(() => undefined);
+  if (row.portId) await p.releasePort(config, row.portId).catch(() => undefined);
+  delete rows[userId];
+  saveRows(rows);
+  return { ok: true, userId };
+}
+
+export async function requireEndpoint(userId: string): Promise<string> {
+  const row = loadRows()[userId];
+  if (!row?.endpoint) throw new Error("no sandbox for user");
+  return row.endpoint;
+}
+
+export async function chat(userId: string, text: string): Promise<{ runId: string; conversationId: string }> {
+  const endpoint = await requireEndpoint(userId);
+  const response = await fetch(`${endpoint}/task`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ text }),
+  });
+  if (!response.ok) throw new Error(`task failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  return (await response.json()) as { runId: string; conversationId: string };
+}
