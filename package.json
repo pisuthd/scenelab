@@ -6,13 +6,16 @@
   "workspaces": [
     "backend-cdk",
     "app",
-    "scripts"
+    "scripts",
+    "server"
   ],
   "scripts": {
     "synth": "npm run synth -w backend-cdk",
     "diff": "npm run diff -w backend-cdk",
     "deploy": "npm run deploy -w backend-cdk",
     "destroy": "npm run destroy -w backend-cdk",
+    "server": "npm run start -w server",
+    "server:dev": "npm run dev -w server",
     "cluster:0": "npm run cluster:0 -w scripts",
     "cluster:1": "npm run cluster:1 -w scripts",
     "cluster:2": "npm run cluster:2 -w scripts",

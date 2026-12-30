@@ -1,0 +1,66 @@
+import http from "node:http";
+import express, { type ErrorRequestHandler } from "express";
+import { WebSocketServer } from "ws";
+import { api } from "./app.js";
+import { closeClient } from "./client.js";
+import { host, port, token } from "./config.js";
+import { HttpError } from "./errors.js";
+import { addSubscriber, keepStreaming, removeSubscriber, sendHello } from "./events.js";
+
+const app = express();
+app.use(express.json());
+
+app.use((req, res, next) => {
+  if (!token) return next();
+  const given = req.headers.authorization?.replace(/^Bearer\s+/i, "");
+  if (given !== token) return res.status(401).json({ error: "unauthorized" });
+  return next();
+});
+
+app.use("/api", api);
+
+app.use((req, res) => {
+  res.status(404).json({ error: "not found" });
+});
+
+const errorHandler: ErrorRequestHandler = (err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = err instanceof HttpError ? err.status : 500;
+  if (status >= 500) console.error(err);
+  res.status(status).json({ error: err instanceof Error ? err.message : String(err) });
+};
+app.use(errorHandler);
+
+const server = http.createServer(app);
+const sockets = new WebSocketServer({ server, path: "/events" });
+
+sockets.on("connection", (socket, req) => {
+  if (token) {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    if (url.searchParams.get("token") !== token) {
+      socket.close(4001, "unauthorized");
+      return;
+    }
+  }
+  addSubscriber(socket);
+  sendHello(socket);
+  socket.on("close", () => removeSubscriber(socket));
+  socket.on("error", () => removeSubscriber(socket));
+});
+
+server.listen(port, host, () => {
+  console.log(`scenelab server listening on http://${host}:${port}`);
+});
+
+void keepStreaming();
+
+async function shutdown(): Promise<void> {
+  console.log("shutting down");
+  sockets.close();
+  server.close();
+  await closeClient();
+  process.exit(0);
+}
+
+process.on("SIGINT", () => void shutdown());
+process.on("SIGTERM", () => void shutdown());

@@ -88,8 +88,7 @@ export const createMachine = (config: AppConfig, options: CreateMachineOptions) 
       args: options.args,
       devices,
     });
-    await client.machine.until(machine, "running");
-    return machine;
+    return client.machine.until(machine, "running");
   });
 
 export const getMachine = (config: AppConfig, machine: string) =>
@@ -177,8 +176,7 @@ export const forkFromPoint = (config: AppConfig, point: string, options: ForkOpt
     const found = await client.point.get(asRef(point));
     const resume = await client.image.point(found as never);
     const machine = await client.machine.create({ name: options.name, from: resume, devices });
-    await client.machine.until(machine, "running");
-    return machine;
+    return client.machine.until(machine, "running");
   });
 
 export const removeMachine = (
@@ -259,20 +257,20 @@ export const teardown = async (config: AppConfig): Promise<TeardownReport> => {
         report.failures.push(`remove machine ${machine.id}: ${String(error)}`);
       }
     }
-    for (const disk of await client.disk.list()) {
-      try {
-        await client.disk.remove(disk);
-        report.disks += 1;
-      } catch (error) {
-        report.failures.push(`remove disk ${disk.id}: ${String(error)}`);
-      }
-    }
     for (const point of await client.point.list()) {
       try {
         await client.point.remove(point);
         report.points += 1;
       } catch (error) {
         report.failures.push(`remove point ${point.id}: ${String(error)}`);
+      }
+    }
+    for (const disk of await client.disk.list()) {
+      try {
+        await client.disk.remove(disk);
+        report.disks += 1;
+      } catch (error) {
+        report.failures.push(`remove disk ${disk.id}: ${String(error)}`);
       }
     }
     for (const host of await client.host.list()) {
