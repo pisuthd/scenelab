@@ -67,8 +67,8 @@ function Login({ onLogin }: { onLogin: (user: SessionUser) => void }) {
     setBusy(true);
     setError("");
     try {
-      const user = mode === "signin" ? await api.signIn(email.trim(), password) : await api.signUp(email.trim(), password);
-      onLogin(user);
+      const result = mode === "signin" ? await api.signIn(email.trim(), password) : await api.signUp(email.trim(), password);
+      onLogin(result.user);
     } catch (cause) {
       setError(String(cause));
     } finally {

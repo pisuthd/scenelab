@@ -84,6 +84,11 @@ export interface SandboxRow {
   updatedAt: string;
 }
 
+export interface AuthResponse {
+  ok: boolean;
+  user: SessionUser;
+}
+
 export interface SessionUser {
   id: string;
   email: string;
@@ -162,14 +167,10 @@ export const api = {
     request<SandboxRow>(`/sandboxes/${encodeURIComponent(userId)}/resume`, { method: "POST" }),
   overview: () => request<Overview>("/overview"),
   authMe: () => request<SessionUser>("/auth/me"),
-  sendCode: (email: string) =>
-    request<{ ok: boolean; devCode?: string }>("/auth/send-code", { method: "POST", body: JSON.stringify({ email }) }),
-  verifyCode: (email: string, code: string) =>
-    request<SessionUser>("/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) }),
   signIn: (email: string, password: string) =>
-    request<SessionUser>("/auth/sign-in", { method: "POST", body: JSON.stringify({ email, password }) }),
+    request<AuthResponse>("/auth/sign-in", { method: "POST", body: JSON.stringify({ email, password }) }),
   signUp: (email: string, password: string) =>
-    request<SessionUser>("/auth/sign-up", { method: "POST", body: JSON.stringify({ email, password }) }),
+    request<AuthResponse>("/auth/sign-up", { method: "POST", body: JSON.stringify({ email, password }) }),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
 };
 
