@@ -3,7 +3,7 @@ import * as p from "../../app/src/primitives.js";
 import { config } from "./config.js";
 import { HttpError } from "./errors.js";
 import * as sb from "./sandboxes.js";
-import { authRouter } from "./auth.js";
+import { authRouter, currentUser } from "./auth.js";
 import { studioRouter } from "./studio.js";
 import { studioMediaRouter } from "./studioMedia.js";
 
@@ -34,6 +34,18 @@ async function readRawBody(req: Request, limit = 8 * 1024 * 1024): Promise<Buffe
 }
 
 const id = (req: Request): string => req.params.id;
+
+/** Signed-in users may only reach their own sandbox; scripts keep the legacy path. */
+function resolveUserId(req: Request): string {
+  const user = currentUser(req);
+  const requested = String(req.params.userId ?? req.body?.userId ?? "").trim();
+  if (user) {
+    if (requested && requested !== user.id) throw new HttpError(403, "forbidden");
+    return user.id;
+  }
+  if (requested) return requested;
+  throw new HttpError(401, "sign in");
+}
 
 const requireFields = (body: Record<string, unknown>, fields: string[]): string | undefined => {
   for (const field of fields) {
@@ -265,8 +277,7 @@ api.get(
 api.post(
   "/sandboxes/boot",
   wrap(async (req) => {
-    const userId = String(req.body?.userId ?? "").trim();
-    if (!userId) throw new HttpError(400, "missing userId");
+    const userId = resolveUserId(req);
     return sb.bootSandbox(userId);
   }),
 );
@@ -274,7 +285,7 @@ api.post(
 api.get(
   "/sandboxes/:userId",
   wrap(async (req) => {
-    const row = await sb.statusSandbox(req.params.userId);
+    const row = await sb.statusSandbox(resolveUserId(req));
     if (!row) throw new HttpError(404, "no sandbox");
     return row;
   }),
@@ -282,17 +293,17 @@ api.get(
 
 api.post(
   "/sandboxes/:userId/suspend",
-  wrap(async (req) => sb.suspendSandbox(req.params.userId)),
+  wrap(async (req) => sb.suspendSandbox(resolveUserId(req))),
 );
 
 api.post(
   "/sandboxes/:userId/resume",
-  wrap(async (req) => sb.resumeSandbox(req.params.userId)),
+  wrap(async (req) => sb.resumeSandbox(resolveUserId(req))),
 );
 
 api.post(
   "/sandboxes/:userId/terminate",
-  wrap(async (req) => sb.terminateSandbox(req.params.userId)),
+  wrap(async (req) => sb.terminateSandbox(resolveUserId(req))),
 );
 
 api.post(
@@ -300,14 +311,14 @@ api.post(
   wrap(async (req) => {
     const text = String(req.body?.text ?? "").trim();
     if (!text) throw new HttpError(400, "missing text");
-    return sb.chat(req.params.userId, text);
+    return sb.chat(resolveUserId(req), text);
   }),
 );
 
 api.get(
   "/sandboxes/:userId/stream/:runId",
   wrap(async (req, res) => {
-    const endpoint = await sb.requireEndpoint(req.params.userId);
+    const endpoint = await sb.requireEndpoint(resolveUserId(req));
     const upstream = await fetch(`${endpoint}/stream/${req.params.runId}`);
     if (!upstream.ok || !upstream.body) {
       res.writeHead(upstream.status);
@@ -331,7 +342,7 @@ api.get(
 api.post(
   "/sandboxes/:userId/voice/tts",
   wrap(async (req, res) => {
-    const endpoint = await sb.requireEndpoint(req.params.userId);
+    const endpoint = await sb.requireEndpoint(resolveUserId(req));
     const body = JSON.stringify({
       text: req.body?.text,
       voiceId: req.body?.voiceId,
@@ -354,7 +365,7 @@ api.post(
 api.post(
   "/sandboxes/:userId/voice/transcribe",
   wrap(async (req, res) => {
-    const endpoint = await sb.requireEndpoint(req.params.userId);
+    const endpoint = await sb.requireEndpoint(resolveUserId(req));
     const wav = await readRawBody(req);
     const upstream = await fetch(`${endpoint}/voice/transcribe`, {
       method: "POST",

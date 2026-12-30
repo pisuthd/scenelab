@@ -2,8 +2,9 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CreateElementInput, CreateSceneInput } from "../../app/src/scene/repository.js";
-import type { TemplateSeed } from "../../app/src/scene/types.js";
+import type { Cut, Element, Project, Scene, Story, Take, TemplateSeed } from "../../app/src/scene/types.js";
 import { openRepository } from "./db.js";
+import { currentUser } from "./auth.js";
 import { HttpError } from "./errors.js";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -79,6 +80,60 @@ function requireFields(body: Record<string, unknown>, fields: string[]): string 
   return undefined;
 }
 
+export function sessionUserId(req: Request): string {
+  const user = currentUser(req);
+  if (!user) throw new HttpError(401, "sign in");
+  return user.id;
+}
+
+export function ownedProject(req: Request, id: string): Project {
+  const user = currentUser(req);
+  const project = store.getProject(id);
+  if (!user || !project || project.userId !== user.id) throw new HttpError(404, "no project");
+  return project;
+}
+
+export function ownedScene(req: Request, id: string): Scene {
+  const user = currentUser(req);
+  const scene = store.snapshot().scenes.find((row) => row.id === id);
+  if (!user || !scene || !isProjectOwner(user.id, scene.projectId)) throw new HttpError(404, "no scene");
+  return scene;
+}
+
+export function ownedElement(req: Request, id: string): Element {
+  const user = currentUser(req);
+  const element = store.snapshot().elements.find((row) => row.id === id);
+  if (!user || !element || !isProjectOwner(user.id, element.projectId)) throw new HttpError(404, "no element");
+  return element;
+}
+
+export function ownedCut(req: Request, id: string): Cut {
+  const user = currentUser(req);
+  const cut = store.snapshot().cuts.find((row) => row.id === id);
+  if (!user || !cut || !isProjectOwner(user.id, cut.projectId)) throw new HttpError(404, "no cut");
+  return cut;
+}
+
+export function ownedTake(req: Request, id: string): Take {
+  const user = currentUser(req);
+  const take = store.getTake(id);
+  if (!user || !take) throw new HttpError(404, "no take");
+  ownedScene(req, take.sceneId);
+  return take;
+}
+
+export function ownedStory(req: Request, id: string): Story {
+  const user = currentUser(req);
+  const story = store.snapshot().stories.find((row) => row.id === id);
+  if (!user || !story || !isProjectOwner(user.id, story.projectId)) throw new HttpError(404, "no story");
+  return story;
+}
+
+function isProjectOwner(userId: string, projectId: string): boolean {
+  const project = store.getProject(projectId);
+  return Boolean(project && project.userId === userId);
+}
+
 function text(value: unknown): string | undefined {
   return value === undefined ? undefined : String(value);
 }
@@ -89,19 +144,19 @@ studioRouter.get("/templates", wrap(async () => listTemplates()));
 
 studioRouter.get(
   "/projects",
-  wrap(async (req) => store.listProjects(text(req.query.userId))),
+  wrap(async (req) => store.listProjects(sessionUserId(req))),
 );
 
 studioRouter.post(
   "/projects",
   wrap(async (req) => {
     const body = req.body ?? {};
-    const missing = requireFields(body, ["userId", "name"]);
+    const missing = requireFields(body, ["name"]);
     if (missing) throw new HttpError(400, `missing ${missing}`);
     const templateId = text(body.templateId);
     const template = templateId ? requireTemplate(templateId) : undefined;
     return store.createProject({
-      userId: String(body.userId),
+      userId: sessionUserId(req),
       name: String(body.name),
       logline: text(body.logline),
       genre: text(body.genre),
@@ -115,21 +170,21 @@ studioRouter.post(
 
 studioRouter.get(
   "/projects/:id",
-  wrap(async (req) => {
-    const project = store.getProject(req.params.id);
-    if (!project) throw new HttpError(404, "no project");
-    return project;
-  }),
+  wrap(async (req) => ownedProject(req, req.params.id)),
 );
 
 studioRouter.patch(
   "/projects/:id",
-  wrap(async (req) => store.patchProject(req.params.id, req.body ?? {})),
+  wrap(async (req) => {
+    ownedProject(req, req.params.id);
+    return store.patchProject(req.params.id, req.body ?? {});
+  }),
 );
 
 studioRouter.delete(
   "/projects/:id",
   wrap(async (req) => {
+    ownedProject(req, req.params.id);
     store.deleteProject(req.params.id);
     return { ok: true };
   }),
@@ -137,12 +192,16 @@ studioRouter.delete(
 
 studioRouter.get(
   "/projects/:id/stories",
-  wrap(async (req) => store.listStories(req.params.id)),
+  wrap(async (req) => {
+    ownedProject(req, req.params.id);
+    return store.listStories(req.params.id);
+  }),
 );
 
 studioRouter.post(
   "/projects/:id/stories",
   wrap(async (req) => {
+    ownedProject(req, req.params.id);
     const title = text(req.body?.title);
     if (!title) throw new HttpError(400, "missing title");
     return store.addStory(req.params.id, { title, summary: text(req.body?.summary) });
@@ -151,12 +210,16 @@ studioRouter.post(
 
 studioRouter.patch(
   "/stories/:id",
-  wrap(async (req) => store.patchStory(req.params.id, req.body ?? {})),
+  wrap(async (req) => {
+    ownedStory(req, req.params.id);
+    return store.patchStory(req.params.id, req.body ?? {});
+  }),
 );
 
 studioRouter.delete(
   "/stories/:id",
   wrap(async (req) => {
+    ownedStory(req, req.params.id);
     store.deleteStory(req.params.id);
     return { ok: true };
   }),
@@ -164,12 +227,16 @@ studioRouter.delete(
 
 studioRouter.get(
   "/projects/:id/scenes",
-  wrap(async (req) => store.listScenes(req.params.id, text(req.query.storyId))),
+  wrap(async (req) => {
+    ownedProject(req, req.params.id);
+    return store.listScenes(req.params.id, text(req.query.storyId));
+  }),
 );
 
 studioRouter.post(
   "/projects/:id/scenes",
   wrap(async (req) => {
+    ownedProject(req, req.params.id);
     const storyId = text(req.body?.storyId);
     const title = text(req.body?.title);
     if (!storyId || !title) throw new HttpError(400, "missing storyId or title");
@@ -187,12 +254,16 @@ studioRouter.post(
 
 studioRouter.patch(
   "/scenes/:id",
-  wrap(async (req) => store.patchScene(req.params.id, req.body ?? {})),
+  wrap(async (req) => {
+    ownedScene(req, req.params.id);
+    return store.patchScene(req.params.id, req.body ?? {});
+  }),
 );
 
 studioRouter.delete(
   "/scenes/:id",
   wrap(async (req) => {
+    ownedScene(req, req.params.id);
     store.deleteScene(req.params.id);
     return { ok: true };
   }),
@@ -200,12 +271,16 @@ studioRouter.delete(
 
 studioRouter.get(
   "/projects/:id/elements",
-  wrap(async (req) => store.listElements(req.params.id)),
+  wrap(async (req) => {
+    ownedProject(req, req.params.id);
+    return store.listElements(req.params.id);
+  }),
 );
 
 studioRouter.post(
   "/projects/:id/elements",
   wrap(async (req) => {
+    ownedProject(req, req.params.id);
     const type = text(req.body?.type);
     const name = text(req.body?.name);
     if (!type || !name) throw new HttpError(400, "missing type or name");
@@ -222,12 +297,16 @@ studioRouter.post(
 
 studioRouter.patch(
   "/elements/:id",
-  wrap(async (req) => store.patchElement(req.params.id, req.body ?? {})),
+  wrap(async (req) => {
+    ownedElement(req, req.params.id);
+    return store.patchElement(req.params.id, req.body ?? {});
+  }),
 );
 
 studioRouter.delete(
   "/elements/:id",
   wrap(async (req) => {
+    ownedElement(req, req.params.id);
     store.deleteElement(req.params.id);
     return { ok: true };
   }),
@@ -235,12 +314,16 @@ studioRouter.delete(
 
 studioRouter.get(
   "/scenes/:id/takes",
-  wrap(async (req) => store.listTakes(req.params.id)),
+  wrap(async (req) => {
+    ownedScene(req, req.params.id);
+    return store.listTakes(req.params.id);
+  }),
 );
 
 studioRouter.post(
   "/scenes/:id/takes",
   wrap(async (req) => {
+    ownedScene(req, req.params.id);
     const count = Math.max(1, Math.min(8, Number(req.body?.count ?? 1) || 1));
     return Array.from({ length: count }, () => store.addTake(req.params.id));
   }),
@@ -248,20 +331,32 @@ studioRouter.post(
 
 studioRouter.post(
   "/takes/:id/select",
-  wrap(async (req) => store.selectTake(String(req.body?.sceneId ?? ""), req.params.id)),
+  wrap(async (req) => {
+    const take = ownedTake(req, req.params.id);
+    return store.selectTake(take.sceneId, take.id);
+  }),
 );
 
 studioRouter.get(
   "/projects/:id/cut",
-  wrap(async (req) => store.getCut(req.params.id)),
+  wrap(async (req) => {
+    ownedProject(req, req.params.id);
+    return store.getCut(req.params.id);
+  }),
 );
 
 studioRouter.post(
   "/projects/:id/cut",
-  wrap(async (req) => store.buildCut(req.params.id)),
+  wrap(async (req) => {
+    ownedProject(req, req.params.id);
+    return store.buildCut(req.params.id);
+  }),
 );
 
 studioRouter.patch(
   "/cuts/:id",
-  wrap(async (req) => store.patchCut(req.params.id, req.body ?? {})),
+  wrap(async (req) => {
+    ownedCut(req, req.params.id);
+    return store.patchCut(req.params.id, req.body ?? {});
+  }),
 );

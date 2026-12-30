@@ -331,6 +331,12 @@ resume → `running`.
 - **Database:** SQLite at `SCENELAB_DB` (default `server/data/scenelab.db`); the legacy JSON document
   remains only as an app test fixture.
 - The server holds the virtax API key and provider keys; the browser only talks to the server.
+- **Sessions:** httpOnly `scenelab_session` cookie; OTPs are SHA-256 hashed, expire in 5 minutes,
+  with a 30 s resend throttle. Studio routes require a session (project/scene/take/element/cut
+  queries are scoped and ownership-checked). Sandbox routes enforce the session user when signed
+  in; local scripts keep the legacy `userId` path.
+- Codes and keys are never returned to the browser or logged (the OTP is only logged when
+  `RESEND_API_KEY` is unset, in development).
 - `cluster:12` / the server keep the operator’s current public IP in the nodes security group.
 
 ## 13. Cost and teardown

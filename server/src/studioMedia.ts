@@ -5,7 +5,7 @@ import type { StudioSnapshot } from "../../computer/sandbox/src/studio.js";
 import * as sb from "./sandboxes.js";
 import { charge, findUser, refund } from "./auth.js";
 import { HttpError } from "./errors.js";
-import { store } from "./studio.js";
+import { ownedProject, ownedScene, ownedTake, store } from "./studio.js";
 
 const PRICES = { elementRef: 10, take: 100, render: 0 } as const;
 
@@ -28,12 +28,6 @@ const wrap =
       })
       .catch(next);
   };
-
-function requireProject(id: string): Project {
-  const project = store.getProject(id);
-  if (!project) throw new HttpError(404, "no project");
-  return project;
-}
 
 function snapshot(project: Project): StudioSnapshot {
   return {
@@ -92,7 +86,7 @@ export const studioMediaRouter = Router();
 studioMediaRouter.post(
   "/projects/:id/sync",
   wrap(async (req) => {
-    const project = requireProject(req.params.id);
+    const project = ownedProject(req, req.params.id);
     const endpoint = await endpointFor(project);
     await syncContext(endpoint, project);
     return { ok: true, endpoint };
@@ -102,7 +96,7 @@ studioMediaRouter.post(
 studioMediaRouter.post(
   "/projects/:id/chat",
   wrap(async (req) => {
-    const project = requireProject(req.params.id);
+    const project = ownedProject(req, req.params.id);
     const text = String(req.body?.text ?? "").trim();
     if (!text) throw new HttpError(400, "missing text");
     const endpoint = await endpointFor(project);
@@ -113,7 +107,7 @@ studioMediaRouter.post(
 
 studioMediaRouter.get("/projects/:id/stream/:runId", async (req, res) => {
   try {
-    const project = requireProject(req.params.id);
+    const project = ownedProject(req, req.params.id);
     const endpoint = await endpointFor(project);
     const upstream = await fetch(`${endpoint}/stream/${req.params.runId}`);
     if (!upstream.ok || !upstream.body) {
@@ -143,7 +137,7 @@ studioMediaRouter.get("/projects/:id/stream/:runId", async (req, res) => {
 studioMediaRouter.post(
   "/projects/:id/elements/:elementId/ref",
   wrap(async (req) => {
-    const project = requireProject(req.params.id);
+    const project = ownedProject(req, req.params.id);
     const element = store.listElements(project.id).find((row) => row.id === req.params.elementId);
     if (!element) throw new HttpError(404, "no element");
     const prompt = String(req.body?.prompt ?? element.look ?? "").trim();
@@ -166,11 +160,10 @@ studioMediaRouter.post(
 studioMediaRouter.post(
   "/scenes/:sceneId/takes/:takeId/generate",
   wrap(async (req) => {
-    const take = store.getTake(req.params.takeId);
-    if (!take) throw new HttpError(404, "no take");
-    const project = requireProject(sceneProjectId(take.sceneId));
-    const scene = store.listScenes(project.id).find((row) => row.id === req.params.sceneId);
-    if (!scene || scene.id !== take.sceneId) throw new HttpError(404, "no scene");
+    const take = ownedTake(req, req.params.takeId);
+    const scene = ownedScene(req, req.params.sceneId);
+    if (scene.id !== take.sceneId) throw new HttpError(404, "no scene");
+    const project = ownedProject(req, scene.projectId);
 
     const elements = store.listElements(project.id);
     requireCredit(project.userId, PRICES.take, "take");
@@ -209,7 +202,7 @@ studioMediaRouter.post(
 studioMediaRouter.post(
   "/projects/:id/render",
   wrap(async (req) => {
-    const project = requireProject(req.params.id);
+    const project = ownedProject(req, req.params.id);
     let cut = store.getCut(project.id);
     if (!cut || cut.entries.length === 0) cut = store.buildCut(project.id);
     if (cut.entries.length === 0) throw new HttpError(400, "no selected takes to render");
@@ -239,7 +232,7 @@ studioMediaRouter.post(
 studioMediaRouter.get(
   "/projects/:id/assets/*",
   wrap(async (req, res) => {
-    const project = requireProject(req.params.id);
+    const project = ownedProject(req, req.params.id);
     const relative = String(req.params[0] ?? "");
     const endpoint = await endpointFor(project);
     const upstream = await fetch(`${endpoint}/files/${relative.split("/").map(encodeURIComponent).join("/")}`);
@@ -264,9 +257,3 @@ studioMediaRouter.get(
   }),
 );
 
-function sceneProjectId(sceneId: string): string {
-  for (const scene of store.snapshot().scenes) {
-    if (scene.id === sceneId) return scene.projectId;
-  }
-  return "";
-}
