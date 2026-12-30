@@ -18,6 +18,7 @@
     "cluster:10": "tsx cluster/10-host.ts",
     "cluster:11": "tsx cluster/11-teardown.ts",
     "cluster:12": "tsx cluster/12-allow-admin.ts",
+    "cluster:13": "tsx cluster/13-one-server.ts",
     "sandbox:0": "tsx sandbox/0-build-image.ts",
     "sandbox:1": "tsx sandbox/1-boot.ts",
     "sandbox:2": "tsx sandbox/2-status.ts",

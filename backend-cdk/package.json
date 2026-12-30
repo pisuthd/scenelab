@@ -11,7 +11,10 @@
     "synth": "cdk synth",
     "diff": "cdk diff",
     "deploy": "cdk deploy",
-    "destroy": "cdk destroy"
+    "destroy": "cdk destroy",
+    "one:synth": "cdk synth ScenelabOneServer",
+    "one:deploy": "cdk deploy ScenelabOneServer --outputs-file one-server-outputs.json",
+    "one:destroy": "cdk destroy ScenelabOneServer --force"
   },
   "devDependencies": {
     "@types/node": "^22",

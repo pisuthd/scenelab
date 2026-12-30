@@ -3,6 +3,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as cdk from 'aws-cdk-lib';
 import { ScenelabStack } from '../lib/scenelab-stack';
+import { OneServerStack } from '../lib/one-server-stack';
 
 // Minimal .env loader (deploy-time config only, never committed).
 // backend-cdk/.env holds the SCENELAB_* settings.
@@ -23,4 +24,12 @@ new ScenelabStack(app, 'ScenelabStack', {
     account: process.env.CDK_DEFAULT_ACCOUNT,
     region: process.env.CDK_DEFAULT_REGION ?? 'ap-southeast-1',
   },
+});
+
+new OneServerStack(app, 'ScenelabOneServer', {
+  env: {
+    account: process.env.CDK_DEFAULT_ACCOUNT,
+    region: process.env.CDK_DEFAULT_REGION ?? 'ap-southeast-1',
+  },
+  instanceType: process.env.SCENELAB_ONE_TYPE ?? undefined,
 });

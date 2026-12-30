@@ -198,6 +198,24 @@ starting the server after a redeploy:
    `npm run sandbox:0 -w scripts -- --push`.
 8. **Run `cluster:12`** if your home IP changed; the server also refreshes it every 10 minutes.
 
+### Cheaper always-on shape (one server)
+
+After submission, `ScenelabOneServer` runs control + worker + ingress on a single EC2
+(`c7i.large` default; `SCENELAB_ONE_TYPE=c7i.xlarge` for headroom):
+
+```bash
+npm run one:deploy -w backend-cdk          # VPC, EIP, SG, one nested-KVM host
+npm run cluster:13 -w scripts -- --dry-run  # render cluster.toml and check
+npm run cluster:13 -w scripts              # virtax-install up
+npm run one:destroy -w backend-cdk         # tear down
+```
+
+`cluster:13` reads the stack outputs, detects the host's outside interface over SSH, renders a
+one-server `cluster.toml` into `cluster-one/` (gitignored) and installs. Point the server at the
+EIP (`VIRTAX_API=<EIP>`, `SCENELAB_INGRESS_PUBLIC_IP=<EIP>`). About **$0.103/h (~$75/mo)** vs
+~$0.55/h for the 4-node stack. Trade-offs: one worker (no live move), one pool file, and stop or
+hibernate machines before a worker upgrade or host reboot.
+
 ## 9. Test and verify
 
 - **Unit tests (no cluster):** `npm test` — runs `app/` against `virtax/testing`’s fake control
@@ -317,6 +335,7 @@ Tear the virtax resources down first, then the AWS stack:
 ```bash
 npm run cluster:11 -w scripts          # machines, disks, points, hosts, ports, networks
 npm run destroy -w backend-cdk -- --yes # terminates instances, deletes VPC/SG/EIP
+npm run one:destroy -w backend-cdk      # or: destroy the one-server stack
 aws s3 rb s3://<pool-bucket> --force  # optional: the pool bucket is retained by default
 ```
 

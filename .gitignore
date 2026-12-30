@@ -9,6 +9,8 @@ cdk.out/
 *.pem
 .last-*.json
 /server/data/
+/cluster-one/
+one-server-outputs.json
 
 # CDK generated context (account-specific)
 backend-cdk/cdk.context.json
