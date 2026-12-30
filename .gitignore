@@ -1,6 +1,9 @@
 node_modules/
 dist/
 cdk.out/
+backend-cdk/bin/*.js
+backend-cdk/lib/*.js
+backend-cdk/**/*.d.ts
 *.tsbuildinfo
 .env
 .virtax-state/
