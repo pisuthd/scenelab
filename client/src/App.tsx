@@ -51,11 +51,33 @@ function CanvasRoute({ userId, user }: { userId: string; user: SessionUser }) {
 }
 
 function Login({ onLogin }: { onLogin: (user: SessionUser) => void }) {
+  const [mode, setMode] = useState<"signin" | "signup">("signin");
+  const [method, setMethod] = useState<"password" | "code">("password");
   const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [confirm, setConfirm] = useState("");
   const [code, setCode] = useState("");
   const [devCode, setDevCode] = useState<string>("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+
+  const submitPassword = async (event: FormEvent) => {
+    event.preventDefault();
+    if (mode === "signup" && password !== confirm) {
+      setError("passwords do not match");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const user = mode === "signin" ? await api.signIn(email.trim(), password) : await api.signUp(email.trim(), password);
+      onLogin(user);
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const send = async (event: FormEvent) => {
     event.preventDefault();
@@ -84,25 +106,61 @@ function Login({ onLogin }: { onLogin: (user: SessionUser) => void }) {
     }
   };
 
+  const switchMode = () => {
+    setMode(mode === "signin" ? "signup" : "signin");
+    setError("");
+    setCode("");
+    setPassword("");
+    setConfirm("");
+  };
+
+  const switchMethod = () => {
+    setMethod(method === "password" ? "code" : "password");
+    setError("");
+    setCode("");
+    setDevCode("");
+  };
+
   return (
     <div className="center">
-      <form className="card login" onSubmit={code ? verify : send}>
+      <form className="card login" onSubmit={method === "password" ? submitPassword : code ? verify : send}>
         <h1>scenelab</h1>
-        <p className="muted">Sign in with your email. New accounts start with $1 of credit.</p>
+        <p className="muted">
+          {mode === "signin" ? "Sign in to your studio." : "Create your studio account — new accounts start with $1 of credit."}
+        </p>
         <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" autoFocus />
-        {code ? (
+        {method === "password" ? (
+          <>
+            <input type="password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="password" />
+            {mode === "signup" ? (
+              <input type="password" value={confirm} onChange={(event) => setConfirm(event.target.value)} placeholder="repeat password" />
+            ) : undefined}
+          </>
+        ) : code ? (
           <input value={code} onChange={(event) => setCode(event.target.value)} placeholder="6-digit code" />
         ) : undefined}
         {devCode ? <p className="muted small">dev code: {devCode}</p> : undefined}
         {error ? <p className="error">{error}</p> : undefined}
-        <button type="submit" disabled={busy || !email.trim() || (code ? code.trim().length !== 6 : false)}>
-          {busy ? "…" : code ? "Verify" : "Send code"}
+        <button
+          type="submit"
+          disabled={busy || !email.trim() || (method === "code" && code ? code.trim().length !== 6 : false)}
+        >
+          {busy
+            ? "…"
+            : method === "password"
+              ? mode === "signin"
+                ? "Sign in"
+                : "Create account"
+              : code
+                ? "Verify"
+                : "Send code"}
         </button>
-        {code ? (
-          <button type="button" onClick={() => { setCode(""); setDevCode(""); }}>
-            Change email
-          </button>
-        ) : undefined}
+        <button type="button" onClick={switchMethod}>
+          {method === "password" ? "Use email code" : "Use password"}
+        </button>
+        <button type="button" onClick={switchMode}>
+          {mode === "signin" ? "Need an account? Sign up" : "Have an account? Sign in"}
+        </button>
       </form>
     </div>
   );

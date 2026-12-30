@@ -15,6 +15,7 @@ interface UserRow {
   email_verified_at: string | null;
   credit_cents: number;
   created_at: string;
+  password_hash: string | null;
 }
 
 function now(): string {
@@ -23,6 +24,20 @@ function now(): string {
 
 function hash(code: string): string {
   return crypto.createHash("sha256").update(code).digest("hex");
+}
+
+function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString("hex");
+  return `${salt}:${crypto.scryptSync(password, salt, 64).toString("hex")}`;
+}
+
+function verifyPassword(password: string, stored: string | null): boolean {
+  if (!stored) return false;
+  const [salt, hex] = stored.split(":");
+  if (!salt || !hex) return false;
+  const candidate = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(hex, "hex");
+  return candidate.length === expected.length && crypto.timingSafeEqual(candidate, expected);
 }
 
 function randomToken(): string {
@@ -49,6 +64,29 @@ export function findOrCreateUser(email: string, name?: string): UserRow {
       id,
       normalized,
       name ?? null,
+      timestamp,
+    );
+    db.prepare("INSERT INTO credit_ledger (id, user_id, delta_cents, reason, created_at) VALUES (?, ?, 100, 'welcome', ?)").run(
+      `led_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`,
+      id,
+      timestamp,
+    );
+  });
+  run();
+  return findUser(id)!;
+}
+
+/** Create a password user; throws when the email is taken. */
+export function createPasswordUser(email: string, password: string): UserRow {
+  const normalized = email.toLowerCase();
+  if (findUserByEmail(normalized)) throw new Error("email already registered");
+  const id = `usr_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+  const timestamp = now();
+  const run = db.transaction(() => {
+    db.prepare("INSERT INTO users (id, email, credit_cents, password_hash, created_at) VALUES (?, ?, 100, ?, ?)").run(
+      id,
+      normalized,
+      hashPassword(password),
       timestamp,
     );
     db.prepare("INSERT INTO credit_ledger (id, user_id, delta_cents, reason, created_at) VALUES (?, ?, 100, 'welcome', ?)").run(
@@ -146,7 +184,37 @@ export function currentUser(req: Request): UserRow | undefined {
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+function startSession(res: Response, user: UserRow): void {
+  const token = createSession(user.id);
+  res.setHeader("set-cookie", `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`);
+}
+
 export const authRouter = Router();
+
+authRouter.post("/sign-up", (req: Request, res: Response) => {
+  const email = String(req.body?.email ?? "").trim().toLowerCase();
+  const password = String(req.body?.password ?? "");
+  if (!EMAIL.test(email)) return res.status(400).json({ error: "invalid email" });
+  if (password.length < 8) return res.status(400).json({ error: "password must be at least 8 characters" });
+  try {
+    const user = createPasswordUser(email, password);
+    startSession(res, user);
+    return res.json({ ok: true, user: { id: user.id, email: user.email, creditCents: user.credit_cents } });
+  } catch {
+    return res.status(409).json({ error: "this email already has an account" });
+  }
+});
+
+authRouter.post("/sign-in", (req: Request, res: Response) => {
+  const email = String(req.body?.email ?? "").trim().toLowerCase();
+  const password = String(req.body?.password ?? "");
+  const user = findUserByEmail(email);
+  if (!user || !verifyPassword(password, user.password_hash)) {
+    return res.status(401).json({ error: "invalid email or password" });
+  }
+  startSession(res, user);
+  return res.json({ ok: true, user: { id: user.id, email: user.email, creditCents: user.credit_cents } });
+});
 
 authRouter.post("/send-code", (req: Request, res: Response) => {
   const email = String(req.body?.email ?? "").trim().toLowerCase();
@@ -186,8 +254,8 @@ authRouter.post("/verify", (req: Request, res: Response) => {
   db.prepare("UPDATE otp_codes SET consumed = 1 WHERE email = ? AND code_hash = ?").run(email, row.code_hash);
 
   const user = findOrCreateUser(email);
-  const token = createSession(user.id);
-  res.setHeader("set-cookie", `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`);
+  db.prepare("UPDATE users SET email_verified_at = ? WHERE id = ?").run(now(), user.id);
+  startSession(res, user);
   return res.json({ ok: true, user: { id: user.id, email: user.email, creditCents: user.credit_cents } });
 });
 

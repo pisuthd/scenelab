@@ -38,6 +38,10 @@ export function openDatabase(file: string): Database.Database {
   const database = new Database(file);
   database.pragma("journal_mode = WAL");
   database.exec(AUTH_SCHEMA);
+  const columns = database.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
+  if (!columns.some((column) => column.name === "password_hash")) {
+    database.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
+  }
   return database;
 }
 

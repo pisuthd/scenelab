@@ -166,6 +166,10 @@ export const api = {
     request<{ ok: boolean; devCode?: string }>("/auth/send-code", { method: "POST", body: JSON.stringify({ email }) }),
   verifyCode: (email: string, code: string) =>
     request<SessionUser>("/auth/verify", { method: "POST", body: JSON.stringify({ email, code }) }),
+  signIn: (email: string, password: string) =>
+    request<SessionUser>("/auth/sign-in", { method: "POST", body: JSON.stringify({ email, password }) }),
+  signUp: (email: string, password: string) =>
+    request<SessionUser>("/auth/sign-up", { method: "POST", body: JSON.stringify({ email, password }) }),
   logout: () => request<{ ok: boolean }>("/auth/logout", { method: "POST" }),
 };
 
