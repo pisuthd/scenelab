@@ -4,6 +4,9 @@ import { randomUUID } from "node:crypto";
 import { buildCutEntries } from "./edl.js";
 import { uniqueToken } from "./prompt.js";
 import { emptyDocument, type Cut, type Element, type Project, type Scene, type StudioDocument, type Story, type Take, type TemplateSeed } from "./types.js";
+import type { CreateElementInput, CreateProjectInput, CreateSceneInput, SceneRepository } from "./repository.js";
+
+export type { CreateElementInput, CreateProjectInput, CreateSceneInput } from "./repository.js";
 
 function newId(prefix: string): string {
   return `${prefix}${randomUUID().replace(/-/g, "").slice(0, 12)}`;
@@ -11,40 +14,6 @@ function newId(prefix: string): string {
 
 function now(): string {
   return new Date().toISOString();
-}
-
-interface ProjectDefaults {
-  aspectRatio?: string;
-  resolution?: string;
-}
-
-export interface CreateProjectInput {
-  userId: string;
-  name: string;
-  logline?: string;
-  genre?: string;
-  style?: string;
-  templateId?: string;
-  defaults?: ProjectDefaults;
-  seed?: TemplateSeed;
-}
-
-export interface CreateSceneInput {
-  title: string;
-  description?: string;
-  location?: string;
-  cast?: string[];
-  duration?: number;
-  ratio?: string;
-  prompt?: string;
-}
-
-export interface CreateElementInput {
-  type: Element["type"];
-  name: string;
-  look?: string;
-  voice?: string;
-  refs?: string[];
 }
 
 function updateById<T extends { id: string }>(rows: T[], id: string, patch: Partial<T>): T {
@@ -55,7 +24,7 @@ function updateById<T extends { id: string }>(rows: T[], id: string, patch: Part
 }
 
 /** JSON document store for projects, stories, scenes, takes, elements and cuts. */
-export class StudioStore {
+export class StudioStore implements SceneRepository {
   private doc: StudioDocument;
 
   constructor(private readonly file: string) {

@@ -9,9 +9,11 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "better-sqlite3": "^11.10.0",
     "virtax": "^0.1.27"
   },
   "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^22",
     "tsx": "^4.19.0",
     "typescript": "~5.9.0",
