@@ -600,6 +600,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     setStories(st);
     setScenes(sc);
     setElements(el);
+    if (proj.templateId) void api.syncSkills(projectId).catch(() => undefined);
     const rows: Record<string, Take[]> = {};
     for (const scene of sc) rows[scene.id] = await api.takes(scene.id);
     setTakes(rows);

@@ -13,6 +13,8 @@ export interface SandboxRow {
   portId?: string;
   endpoint?: string;
   refsDiskId?: string;
+  skillsDiskId?: string;
+  skillsTemplate?: string;
   phase: string;
   createdAt: string;
   updatedAt: string;
@@ -67,6 +69,65 @@ async function ensureRefsDisk(userId: string): Promise<string | undefined> {
   refs[userId] = created.id;
   saveRefs(refs);
   return created.id;
+}
+
+interface TemplateRecord extends Record<string, unknown> {
+  id: string;
+  skillsDisk?: string;
+}
+
+function templateRegistry(): TemplateRecord[] {
+  try {
+    return JSON.parse(fs.readFileSync(path.join(dataDir, "templates.json"), "utf8")) as TemplateRecord[];
+  } catch {
+    return [];
+  }
+}
+
+function saveRow(row: SandboxRow): void {
+  const rows = loadRows();
+  rows[row.userId] = row;
+  saveRows(rows);
+}
+
+/**
+ * Hot-plug the template's skill disk into the running sandbox: copy the pack disk
+ * (copy-on-write), unplug the previous template, plug the new one. No restart.
+ */
+async function syncSkillPack(row: SandboxRow, templateId: string | undefined): Promise<string | undefined> {
+  const entry = templateId ? templateRegistry().find((record) => record.id === templateId) : undefined;
+  const wanted = entry?.skillsDisk ? String(entry.skillsDisk) : undefined;
+  if (row.skillsTemplate === templateId && row.skillsDiskId === wanted) return row.skillsDiskId;
+
+  if (row.skillsDiskId) {
+    const previous = row.skillsTemplate;
+    const previousDisk = row.skillsDiskId;
+    await p.unplugDisk(config, row.machineId, "skills").catch(() => undefined);
+    await p.removeDisk(config, previousDisk).catch(() => undefined);
+    if (previous) {
+      await p.execMachine(config, row.machineId, ["rm", "-rf", `/srv/computer/skills/${previous}`]).catch(() => undefined);
+    }
+    row.skillsDiskId = undefined;
+    row.skillsTemplate = undefined;
+  }
+  if (!wanted || !templateId) {
+    saveRow(row);
+    return undefined;
+  }
+  const copyId = await p.copyDiskRetry(config, wanted, `skills-${templateId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20)}-${row.userId.slice(0, 10)}`);
+  await p.execMachine(config, row.machineId, ["mkdir", "-p", `/srv/computer/skills/${templateId}`]).catch(() => undefined);
+  await p.plugDisk(config, row.machineId, { name: "skills", disk: copyId, mountAt: `/srv/computer/skills/${templateId}` });
+  row.skillsDiskId = copyId;
+  row.skillsTemplate = templateId;
+  saveRow(row);
+  return copyId;
+}
+
+/** Make sure a project's template skill pack is plugged into its user's sandbox. */
+export async function syncProjectSkills(project: { id: string; userId: string; templateId?: string }): Promise<string | undefined> {
+  const row = loadRows()[project.userId];
+  if (!row?.machineId) return undefined;
+  return syncSkillPack(row, project.templateId);
 }
 
 function ingressHost(): string | undefined {

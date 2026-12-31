@@ -43,6 +43,7 @@ flowchart LR
 | Skills pre-installed | template disk + `point` capture (`scene:0`) | A prepared sandbox is captured once and cloned, not rebuilt. |
 | Hibernate / wake | `hibernate` / `wake` (memory kept) | Idle studios suspend in ~2 s and resume where they left off. |
 | Media that survives reboots | persistent per-user **disk** (`refs-<user>`, CoW) | Refs and takes live outside the boot clone; terminate + boot keeps them. |
+| Template skill packs | hot-plugged **CoW disk** | `scene:0` builds a skill disk per template; opening a project copies and plugs it into the running sandbox — skills swap with no restart. |
 | Provider keys stay out of VMs | **secret store** (`--env-secret` style refs) | Keys are write-only, injected at start; the server never holds or forwards them. |
 | Fork / rollback / variants | `point` + `fork` primitives | Capture a machine with memory, copy its boot disk, resume on any worker. |
 | Live cluster view | `Cluster/Events` stream | The server proxies virtax events over WebSocket. |
@@ -143,7 +144,8 @@ Everything in this repository was built during the hackathon:
 - Only Muse Video 2 is wired today; other models are not implemented.
 - No live cross-user asset library, no scene-variant UI, no per-project spend cap yet (see
   `plan.md` §24).
-- Template points are captured by `scene:0` but projects still boot from the shared sandbox image.
+- Template skill packs are hot-plugged into the running sandbox from per-template CoW disks
+  (`scene:0`); the base image is shared, so first boot stays warm and cheap.
 - No license file yet; confirm which template skill text is OK to publish before going public.
 
 ## Team · License

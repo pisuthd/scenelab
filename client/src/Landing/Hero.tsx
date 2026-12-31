@@ -30,6 +30,11 @@ export default function Hero({
 
   const closeMenu = () => setMenuOpen(false);
 
+  const scrollToLogin = () => {
+    onModeChange("signin");
+    document.getElementById("login")?.scrollIntoView({ behavior: "smooth", block: "center" });
+  };
+
   useEffect(() => {
     if (!moreOpen) return;
     const close = (event: Event) => {
@@ -118,6 +123,8 @@ export default function Hero({
         </div>
       </div>
 
+      <div aria-hidden="true" className="hero-veil" />
+
       <header className="navbar">
         <Brand />
         <nav className="nav-center">
@@ -133,20 +140,15 @@ export default function Hero({
           <a className="navlink" href="#models">
             Models
           </a>
-        </nav>
-        <div className="nav-right">
-          <button
-            type="button"
-            className="nav-burger"
-            aria-label={menuOpen ? "Close menu" : "Open menu"}
-            aria-expanded={menuOpen}
-            onClick={() => setMenuOpen((open) => !open)}
-          >
-            {menuOpen ? <X size={22} /> : <Menu size={22} />}
-          </button>
           <div className="more-wrap">
-            <button type="button" className="navlink more-btn" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
-              More <ChevronDown size={14} className="chevron" />
+            <button
+              type="button"
+              className="navlink more-btn"
+              aria-label="More"
+              aria-expanded={moreOpen}
+              onClick={() => setMoreOpen((open) => !open)}
+            >
+              <ChevronDown size={16} className="chevron" />
             </button>
             {moreOpen ? (
               <div className="more-menu" onMouseDown={(event) => event.preventDefault()}>
@@ -156,6 +158,20 @@ export default function Hero({
               </div>
             ) : null}
           </div>
+        </nav>
+        <div className="nav-right">
+          <button type="button" className="nav-signin" onClick={scrollToLogin}>
+            Sign in
+          </button>
+          <button
+            type="button"
+            className="nav-burger"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? <X size={22} /> : <Menu size={22} />}
+          </button>
         </div>
         {menuOpen ? (
           <div className="nav-mobile">

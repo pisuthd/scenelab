@@ -1,10 +1,10 @@
 import { STEPS } from "./data";
+import SectionHeading from "./SectionHeading";
 
 export default function HowItWorks() {
   return (
     <section id="how-it-works" className="landing-section">
-      <h2>How it works</h2>
-      <p className="section-lede">From template to final cut — you approve before anything is generated.</p>
+      <SectionHeading title="From template to final cut" lede="You approve before anything is generated." />
       <div className="section-grid">
         {STEPS.map((step) => (
           <div className="info-card step-card" key={step.title}>

@@ -5,6 +5,7 @@ import type { CreateElementInput, CreateSceneInput } from "../../app/src/scene/r
 import type { Cut, Element, Project, Scene, Story, Take, TemplateSeed } from "../../app/src/scene/types.js";
 import { openRepository } from "./db.js";
 import { currentUser } from "./auth.js";
+import { syncProjectSkills } from "./sandboxes.js";
 import { HttpError } from "./errors.js";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -274,6 +275,15 @@ studioRouter.get(
   wrap(async (req) => {
     ownedProject(req, req.params.id);
     return store.listElements(sessionUserId(req));
+  }),
+);
+
+studioRouter.post(
+  "/projects/:id/skills",
+  wrap(async (req) => {
+    const project = ownedProject(req, req.params.id);
+    const disk = await syncProjectSkills(project).catch((error) => `error: ${String(error)}`);
+    return { ok: true, skillsDisk: disk };
   }),
 );
 

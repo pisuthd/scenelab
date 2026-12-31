@@ -83,10 +83,11 @@ async function postJson(endpoint: string, path: string, body: unknown): Promise<
 
 export const studioMediaRouter = Router();
 
-studioMediaRouter.post(
+  studioMediaRouter.post(
   "/projects/:id/sync",
   wrap(async (req) => {
     const project = ownedProject(req, req.params.id);
+    await sb.syncProjectSkills(project).catch(() => undefined);
     const endpoint = await endpointFor(project);
     await syncContext(endpoint, project);
     return { ok: true, endpoint };

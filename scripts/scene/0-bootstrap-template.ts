@@ -50,29 +50,39 @@ const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8")) as { id: stri
 const config = loadAppConfig();
 const image = process.env.SCENELAB_SANDBOX_IMAGE ?? "ghcr.io/pisuthd/scenelab-sandbox:latest";
 const machineName = `tpl-${manifest.id}`;
-const workspace = "/srv/computer/workspace";
+const mountPoint = "/srv/computer/template-skills";
 
 console.log(`preparing ${machineName} from ${image}`);
+const disk = await p.createDisk(config, `skills-${manifest.id}`, 1);
 const machine = await p.createMachine(config, {
   name: machineName,
   image,
   cpus: 1,
   memory: MiB(512),
   credentials: credentials(image),
-  env: { PORT: "8080", WORKSPACE_DIR: workspace },
+  env: { PORT: "8080", WORKSPACE_DIR: "/srv/computer/workspace" },
 });
+
+await p.execMachine(config, machine.id, ["mkdir", "-p", mountPoint]);
+for (let attempt = 0; ; attempt += 1) {
+  try {
+    await p.plugDisk(config, machine.id, { name: "skills-src", disk: disk.id, mountAt: mountPoint });
+    break;
+  } catch (error) {
+    if (attempt >= 5) throw error;
+    await new Promise((done) => setTimeout(done, 1000));
+  }
+}
 
 const skillFiles = fs.readdirSync(path.join(templatesRoot, templateId, "skills"))
   .filter((entry) => entry.endsWith(".md"));
 for (const file of skillFiles) {
-  const remote = `${workspace}/skills/${manifest.name}/${file}`;
-  await p.execMachine(config, machine.id, ["mkdir", "-p", `${workspace}/skills/${manifest.name}`]);
-  await writeFile(config, machine.id, remote, path.join(templatesRoot, templateId, "skills", file));
+  await writeFile(config, machine.id, `${mountPoint}/${file}`, path.join(templatesRoot, templateId, "skills", file));
 }
-await p.execMachine(config, machine.id, ["chown", "-R", "node:node", workspace]);
 
-console.log(`capturing point tpl-${manifest.id}`);
-const point = await p.capturePoint(config, machine.id, `tpl-${manifest.id}`);
+await p.stopMachine(config, machine.id);
+await p.unplugDisk(config, machine.id, "skills-src");
+await p.removeMachine(config, machine.id, "boot");
 
 const dataDir = process.env.SCENELAB_SERVER_DATA_DIR ?? path.resolve(root, "server", "data");
 fs.mkdirSync(dataDir, { recursive: true });
@@ -88,11 +98,9 @@ registry.push({
   ...manifest,
   skills: skillFiles.map((file) => file.replace(/\.md$/, "")),
   image,
-  machineId: machine.id,
-  point: point.id,
+  skillsDisk: disk.id,
   createdAt: new Date().toISOString(),
 });
 fs.writeFileSync(registryFile, `${JSON.stringify(registry, null, 2)}\n`);
 
-await p.stopMachine(config, machine.id);
-console.log(JSON.stringify({ template: manifest.id, machine: machine.id, point: point.id, files: skillFiles.length }, null, 2));
+console.log(JSON.stringify({ template: manifest.id, disk: disk.id, files: skillFiles.length }, null, 2));

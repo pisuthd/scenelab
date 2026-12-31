@@ -74,6 +74,29 @@ export const copyDisk = (config: AppConfig, disk: string, name?: string) =>
 export const createDisk = (config: AppConfig, name: string, sizeGiB: number) =>
   withClient(config, (client) => client.disk.create({ name, size: GiB(sizeGiB) }, { wait: true }));
 
+/** Attach a disk to a running machine as a block device. */
+export const plugDisk = (config: AppConfig, machine: string, device: { name: string; disk: string; mountAt?: string }) =>
+  withClient(config, (client) =>
+    client.machine.addDevice(asRef(machine), client.machine.device.block({ name: device.name, disk: asRef(device.disk), mountAt: device.mountAt })),
+  );
+
+export const unplugDisk = (config: AppConfig, machine: string, name: string) =>
+  withClient(config, (client) => client.machine.removeDevice(asRef(machine), name));
+
+/** Copy a disk, retrying while the worker still holds the source (virtax `disk-not-let-go`). */
+export const copyDiskRetry = async (config: AppConfig, disk: string, name: string, attempts = 10): Promise<string> => {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      const copy = await copyDisk(config, disk, name);
+      return copy.id;
+    } catch (error) {
+      const message = String(error);
+      if (attempt + 1 >= attempts || !/let.*go|conflict/i.test(message)) throw error;
+      await new Promise((done) => setTimeout(done, 1000));
+    }
+  }
+};
+
 export const listDisks = (config: AppConfig) => withClient(config, (client) => client.disk.list());
 
 export const removeDisk = (config: AppConfig, disk: string) =>

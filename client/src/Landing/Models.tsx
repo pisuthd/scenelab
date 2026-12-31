@@ -1,10 +1,13 @@
 import { MODELS } from "./data";
+import SectionHeading from "./SectionHeading";
 
 export default function Models() {
   return (
     <section id="models" className="landing-section">
-      <h2>Models</h2>
-      <p className="section-lede">The right model for each job — images define the look, video brings it to life.</p>
+      <SectionHeading
+        title="The right model for each job"
+        lede="Images define the look, video brings it to life."
+      />
       <div className="section-grid two">
         {MODELS.map((model) => (
           <div className="info-card" key={model.name}>

@@ -57,10 +57,13 @@ export const MODELS = [
   },
 ] as const;
 
-export const COMMUNITY_GRADIENTS = [
-  "#d946ef,#7e22ce,#312e81",
-  "#fcd34d,#f97316,#be123c",
-  "#67e8f9,#2563eb,#0f172a",
-  "#f9a8d4,#f43f5e,#6b21a8",
-  "#f0abfc,#7e22ce,#000",
+export const COMMUNITY_FRAMES = [
+  { aspect: "9 / 16", gradient: "linear-gradient(135deg,#fdba74,#e11d48,#312e81)" },
+  { aspect: "1 / 1", gradient: "linear-gradient(135deg,#7dd3fc,#4f46e5,#020617)" },
+  { aspect: "16 / 9", gradient: "linear-gradient(135deg,#e879f9,#6b21a8,#000)" },
+  { aspect: "3 / 4", gradient: "linear-gradient(135deg,#fde68a,#ea580c,#1c1917)" },
+  { aspect: "16 / 9", gradient: "linear-gradient(135deg,#99f6e4,#155e75,#0f172a)" },
+  { aspect: "9 / 16", gradient: "linear-gradient(135deg,#fdba74,#e11d48,#312e81)" },
+  { aspect: "3 / 4", gradient: "linear-gradient(135deg,#7dd3fc,#4f46e5,#020617)" },
+  { aspect: "1 / 1", gradient: "linear-gradient(135deg,#e879f9,#6b21a8,#000)" },
 ];

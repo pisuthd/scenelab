@@ -76,15 +76,58 @@ export function skillsDir(): string {
   return path.join(workspaceDir, "skills");
 }
 
-export function listSkills(): string[] {
-  try {
-    return fs.readdirSync(skillsDir(), { withFileTypes: true })
-      .filter((entry) => entry.isDirectory())
-      .map((entry) => entry.name)
-      .sort();
-  } catch {
-    return [];
+/** Skill packs can also arrive as hot-plugged template disks under this root. */
+export function mountedSkillsDir(): string {
+  return "/srv/computer/skills";
+}
+
+function skillPackDirs(): string[] {
+  const dirs: string[] = [];
+  for (const root of [skillsDir(), mountedSkillsDir()]) {
+    try {
+      for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+        if (entry.isDirectory()) dirs.push(path.join(root, entry.name));
+      }
+    } catch {
+      // root not present yet
+    }
   }
+  return dirs;
+}
+
+export function listSkills(): string[] {
+  return skillPackDirs()
+    .flatMap((dir) => {
+      try {
+        return fs.readdirSync(dir).filter((file) => file.endsWith(".md")).map((file) => `${path.basename(dir)}/${file.replace(/\.md$/, "")}`);
+      } catch {
+        return [] as string[];
+      }
+    })
+    .sort();
+}
+
+export interface SkillText {
+  name: string;
+  file: string;
+  text: string;
+}
+
+/** Skill pack contents, read live so hot-plugged disks appear without a restart. */
+export function readSkills(maxChars = 200_000): SkillText[] {
+  const out: SkillText[] = [];
+  for (const dir of skillPackDirs()) {
+    const pack = path.basename(dir);
+    try {
+      for (const file of fs.readdirSync(dir).filter((entry) => entry.endsWith(".md")).sort()) {
+        const text = fs.readFileSync(path.join(dir, file), "utf8").slice(0, maxChars);
+        out.push({ name: `${pack}/${file.replace(/\.md$/, "")}`, file: path.join(dir, file), text });
+      }
+    } catch {
+      // unreadable pack
+    }
+  }
+  return out;
 }
 
 export function systemBrief(): string {
@@ -99,6 +142,7 @@ export function systemBrief(): string {
     `Elements: ${snapshot.elements.map((element) => `${element.token} (${element.type})`).join(", ") || "none"}`,
     `Scenes: ${snapshot.scenes.length}`,
     `Skills: ${listSkills().join(", ") || "none"}`,
+    ...readSkills(30_000).map((skill) => `Skill brief — ${skill.name}:\n${skill.text}`),
   ].filter(Boolean);
   return `\n\n${lines.join("\n")}`;
 }
