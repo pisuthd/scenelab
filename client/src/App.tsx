@@ -916,7 +916,7 @@ function Elements({
 
   return (
     <section className="card">
-      <h2>Elements</h2>
+      <h2>Elements · shared across your projects</h2>
       {elements.map((element) => (
         <div key={element.id} className="element">
           <div className="element-head">

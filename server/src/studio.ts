@@ -103,7 +103,7 @@ export function ownedScene(req: Request, id: string): Scene {
 export function ownedElement(req: Request, id: string): Element {
   const user = currentUser(req);
   const element = store.snapshot().elements.find((row) => row.id === id);
-  if (!user || !element || !isProjectOwner(user.id, element.projectId)) throw new HttpError(404, "no element");
+  if (!user || !element || element.userId !== user.id) throw new HttpError(404, "no element");
   return element;
 }
 
@@ -273,8 +273,13 @@ studioRouter.get(
   "/projects/:id/elements",
   wrap(async (req) => {
     ownedProject(req, req.params.id);
-    return store.listElements(req.params.id);
+    return store.listElements(sessionUserId(req));
   }),
+);
+
+studioRouter.get(
+  "/elements",
+  wrap(async (req) => store.listElements(sessionUserId(req))),
 );
 
 studioRouter.post(
@@ -285,7 +290,7 @@ studioRouter.post(
     const name = text(req.body?.name);
     if (!type || !name) throw new HttpError(400, "missing type or name");
     if (!["character", "location", "prop"].includes(type)) throw new HttpError(400, "bad element type");
-    return store.addElement(req.params.id, {
+    return store.addElement(sessionUserId(req), req.params.id, {
       type: type as CreateElementInput["type"],
       name,
       look: text(req.body?.look),

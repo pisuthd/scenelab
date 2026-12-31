@@ -31,7 +31,7 @@ test("create project, elements, scenes and takes", () => {
   expect(project.id.startsWith("prj_")).toBe(true);
   expect(repo.listStories(project.id)).toHaveLength(1);
 
-  const elements = repo.listElements(project.id);
+  const elements = repo.listElements(project.userId);
   expect(elements.map((row) => row.token)).toEqual(["product", "product_2"]);
 
   const story = repo.listStories(project.id)[0];
@@ -72,7 +72,7 @@ test("importDocument round-trips a JSON document", () => {
   });
   const story = json.listStories(project.id)[0];
   const scene = json.addScene(story.id, { title: "Corridor", prompt: "{{mia.look}} walks", duration: 5 });
-  const element = json.listElements(project.id)[0];
+  const element = json.listElements(project.userId)[0];
   json.patchScene(scene.id, { cast: [element.id], promptStatus: "approved" });
   const take = json.addTake(scene.id);
   json.patchTake(take.id, { status: "completed", videoPath: "generated/take.mp4", selected: true });

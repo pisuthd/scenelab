@@ -43,7 +43,7 @@ function snapshot(project: Project): StudioSnapshot {
     },
     stories: store.listStories(project.id),
     scenes: store.listScenes(project.id),
-    elements: store.listElements(project.id),
+    elements: store.listElements(project.userId),
   };
 }
 
@@ -138,7 +138,7 @@ studioMediaRouter.post(
   "/projects/:id/elements/:elementId/ref",
   wrap(async (req) => {
     const project = ownedProject(req, req.params.id);
-    const element = store.listElements(project.id).find((row) => row.id === req.params.elementId);
+    const element = store.listElements(project.userId).find((row) => row.id === req.params.elementId);
     if (!element) throw new HttpError(404, "no element");
     const prompt = String(req.body?.prompt ?? element.look ?? "").trim();
     if (!prompt) throw new HttpError(400, "missing prompt");
@@ -153,7 +153,7 @@ studioMediaRouter.post(
     });
     const relative = String(result.path ?? "");
     store.patchElement(element.id, { refs: [...element.refs, relative] });
-    return { ...result, element: store.listElements(project.id).find((row) => row.id === element.id) };
+    return { ...result, element: store.listElements(project.userId).find((row) => row.id === element.id) };
   }),
 );
 
@@ -165,7 +165,7 @@ studioMediaRouter.post(
     if (scene.id !== take.sceneId) throw new HttpError(404, "no scene");
     const project = ownedProject(req, scene.projectId);
 
-    const elements = store.listElements(project.id);
+    const elements = store.listElements(project.userId);
     const cents = PRICES.videoPerSecond * Math.max(1, scene.duration);
     let started = false;
     try {

@@ -49,8 +49,8 @@ export interface SceneRepository {
   patchScene(id: string, patch: Partial<Scene>): Scene;
   deleteScene(id: string): void;
 
-  addElement(projectId: string, input: CreateElementInput): Element;
-  listElements(projectId: string): Element[];
+  addElement(userId: string, projectId: string, input: CreateElementInput): Element;
+  listElements(userId: string): Element[];
   patchElement(id: string, patch: Partial<Element>): Element;
   deleteElement(id: string): void;
 

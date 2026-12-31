@@ -76,6 +76,7 @@ CREATE TABLE IF NOT EXISTS takes (
 );
 CREATE TABLE IF NOT EXISTS elements (
   id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL DEFAULT '',
   project_id TEXT NOT NULL,
   type TEXT NOT NULL,
   name TEXT NOT NULL,
@@ -98,6 +99,7 @@ CREATE INDEX IF NOT EXISTS idx_stories_project ON stories(project_id);
 CREATE INDEX IF NOT EXISTS idx_scenes_project ON scenes(project_id);
 CREATE INDEX IF NOT EXISTS idx_takes_scene ON takes(scene_id);
 CREATE INDEX IF NOT EXISTS idx_elements_project ON elements(project_id);
+CREATE INDEX IF NOT EXISTS idx_elements_user ON elements(user_id);
 `;
 
 interface ProjectRow {
@@ -144,6 +146,7 @@ interface TakeRow {
 
 interface ElementRow {
   id: string;
+  user_id: string;
   project_id: string;
   type: string;
   name: string;
@@ -230,6 +233,7 @@ function takeFrom(row: TakeRow): Take {
 function elementFrom(row: ElementRow): Element {
   return {
     id: row.id,
+    userId: row.user_id,
     projectId: row.project_id,
     type: row.type as Element["type"],
     name: row.name,
@@ -260,6 +264,11 @@ export class SqliteSceneRepository implements SceneRepository {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     this.db = new Database(file);
     this.db.pragma("journal_mode = WAL");
+    const columns = this.db.prepare("PRAGMA table_info(elements)").all() as Array<{ name: string }>;
+    if (columns.length > 0 && !columns.some((column) => column.name === "user_id")) {
+      this.db.exec("ALTER TABLE elements ADD COLUMN user_id TEXT NOT NULL DEFAULT ''");
+      this.db.exec("UPDATE elements SET user_id = (SELECT user_id FROM projects WHERE projects.id = elements.project_id) WHERE user_id = ''");
+    }
     this.db.exec(SCHEMA);
   }
 
@@ -283,7 +292,7 @@ export class SqliteSceneRepository implements SceneRepository {
       })),
       scenes: (this.db.prepare("SELECT * FROM scenes ORDER BY project_id, \"order\"").all() as SceneRow[]).map(sceneFrom),
       takes: (this.db.prepare("SELECT * FROM takes ORDER BY scene_id, take_no").all() as TakeRow[]).map(takeFrom),
-      elements: (this.db.prepare("SELECT * FROM elements ORDER BY project_id, name").all() as ElementRow[]).map(elementFrom),
+      elements: (this.db.prepare("SELECT * FROM elements ORDER BY user_id, name").all() as ElementRow[]).map(elementFrom),
       cuts: (this.db.prepare("SELECT * FROM cuts ORDER BY created_at").all() as CutRow[]).map(cutFrom),
     };
   }
@@ -332,7 +341,7 @@ export class SqliteSceneRepository implements SceneRepository {
         this.insertScene(firstStoryId, scene);
       }
       for (const element of input.seed?.elements ?? []) {
-        this.insertElement(project.id, element);
+        this.insertElement(project.userId, project.id, element);
       }
     });
     run();
@@ -483,8 +492,8 @@ export class SqliteSceneRepository implements SceneRepository {
     this.db.prepare("DELETE FROM scenes WHERE id = ?").run(id);
   }
 
-  private insertElement(projectId: string, input: CreateElementInput): Element {
-    const siblings = (this.db.prepare("SELECT token FROM elements WHERE project_id = ?").all(projectId) as Array<{ token: string }>).map((row) => row.token);
+  private insertElement(userId: string, projectId: string, input: CreateElementInput): Element {
+    const siblings = (this.db.prepare("SELECT token FROM elements WHERE user_id = ?").all(userId) as Array<{ token: string }>).map((row) => row.token);
     const taken = new Set(siblings);
     const base = (input.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "")) || "element";
     let token = base;
@@ -492,6 +501,7 @@ export class SqliteSceneRepository implements SceneRepository {
     while (taken.has(token)) token = `${base}_${n++}`;
     const element: Element = {
       id: newId("elm_"),
+      userId,
       projectId,
       type: input.type,
       name: input.name,
@@ -501,17 +511,17 @@ export class SqliteSceneRepository implements SceneRepository {
       token,
     };
     this.db
-      .prepare("INSERT INTO elements (id, project_id, type, name, look, voice, refs, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .run(element.id, projectId, input.type, input.name, input.look ?? null, input.voice ?? null, JSON.stringify(element.refs), token);
+      .prepare("INSERT INTO elements (id, user_id, project_id, type, name, look, voice, refs, token) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")
+      .run(element.id, userId, projectId, input.type, input.name, input.look ?? null, input.voice ?? null, JSON.stringify(element.refs), token);
     return element;
   }
 
-  addElement(projectId: string, input: CreateElementInput): Element {
-    return this.insertElement(projectId, input);
+  addElement(userId: string, projectId: string, input: CreateElementInput): Element {
+    return this.insertElement(userId, projectId, input);
   }
 
-  listElements(projectId: string): Element[] {
-    return (this.db.prepare("SELECT * FROM elements WHERE project_id = ? ORDER BY name").all(projectId) as ElementRow[]).map(elementFrom);
+  listElements(userId: string): Element[] {
+    return (this.db.prepare("SELECT * FROM elements WHERE user_id = ? ORDER BY name").all(userId) as ElementRow[]).map(elementFrom);
   }
 
   patchElement(id: string, patch: Partial<Element>): Element {
@@ -534,10 +544,12 @@ export class SqliteSceneRepository implements SceneRepository {
   }
 
   deleteElement(id: string): void {
-    const element = this.db.prepare("SELECT project_id FROM elements WHERE id = ?").get(id) as { project_id: string } | undefined;
+    const element = this.db.prepare("SELECT user_id FROM elements WHERE id = ?").get(id) as { user_id: string } | undefined;
     this.db.prepare("DELETE FROM elements WHERE id = ?").run(id);
     if (!element) return;
-    const scenes = this.db.prepare("SELECT id, cast FROM scenes WHERE project_id = ?").all(element.project_id) as Array<{ id: string; cast: string }>;
+    const scenes = this.db
+      .prepare("SELECT id, cast FROM scenes WHERE project_id IN (SELECT id FROM projects WHERE user_id = ?)")
+      .all(element.user_id) as Array<{ id: string; cast: string }>;
     const update = this.db.prepare("UPDATE scenes SET cast = ? WHERE id = ?");
     for (const scene of scenes) {
       const cast = (JSON.parse(scene.cast) as string[]).filter((entry) => entry !== id);
@@ -666,7 +678,7 @@ export class SqliteSceneRepository implements SceneRepository {
          VALUES (@id, @scene_id, @take_no, @status, @job_id, @video_url, @video_path, @error, @selected, @created_at)`,
       );
       const insertElement = this.db.prepare(
-        "INSERT OR REPLACE INTO elements (id, project_id, type, name, look, voice, refs, token) VALUES (@id, @project_id, @type, @name, @look, @voice, @refs, @token)",
+        "INSERT OR REPLACE INTO elements (id, user_id, project_id, type, name, look, voice, refs, token) VALUES (@id, @user_id, @project_id, @type, @name, @look, @voice, @refs, @token)",
       );
       const insertCut = this.db.prepare(
         "INSERT OR REPLACE INTO cuts (id, project_id, entries, music, status, output, created_at) VALUES (@id, @project_id, @entries, @music, @status, @output, @created_at)",
@@ -722,6 +734,7 @@ export class SqliteSceneRepository implements SceneRepository {
       for (const element of document.elements) {
         insertElement.run({
           id: element.id,
+          user_id: element.userId,
           project_id: element.projectId,
           type: element.type,
           name: element.name,

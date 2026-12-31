@@ -99,7 +99,7 @@ test("store seeds a project and cascades deletes", () => {
   expect(project.id.startsWith("prj_")).toBe(true);
   expect(project.aspectRatio).toBe("16:9");
   expect(store.listStories(project.id)).toHaveLength(1);
-  const elements = store.listElements(project.id);
+  const elements = store.listElements(project.userId);
   expect(elements.map((row) => row.token)).toEqual(["product", "product_2"]);
 
   const story = store.listStories(project.id)[0];

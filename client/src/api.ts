@@ -43,6 +43,7 @@ export interface Scene {
 
 export interface Element {
   id: string;
+  userId: string;
   projectId: string;
   type: "character" | "location" | "prop";
   name: string;

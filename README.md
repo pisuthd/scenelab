@@ -15,8 +15,9 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/). Submiss
 
 - **Template gallery → project.** Five production skill packs (script-to-video, product promo,
   fashion ad, K-pop choreographer, blank film) with manifests and defaults.
-- **Elements and references.** Characters/locations/props with look + voice; one click generates a
-  reference image (`@` mentions it in the prompt and adds it to the scene cast).
+- **Elements and references.** Characters/locations/props with look + voice, shared across all of
+  your projects; one click generates a reference image (`@` mentions it in the prompt and adds it
+  to the scene cast).
 - **Approve → take → keeper → cut.** Prompt approval gates paid generation; cast tokens resolve to
   reference images (`{{token.look}}`, `@ImageN`); takes are picked and concatenated with ffmpeg.
 - **A real computer per user.** Chat with the project context over SSE, TTS/STT, and a live sandbox
@@ -141,7 +142,7 @@ Everything in this repository was built during the hackathon:
 - Generation goes through external provider APIs (Meta Muse, ElevenLabs); the VM itself has no GPU.
 - Only Muse Video 2 is wired today; other models are not implemented.
 - No live cross-user asset library, no scene-variant UI, no per-project spend cap yet (see
-  `plan.md` §25).
+  `plan.md` §24).
 - Template points are captured by `scene:0` but projects still boot from the shared sandbox image.
 - No license file yet; confirm which template skill text is OK to publish before going public.
 

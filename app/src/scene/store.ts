@@ -78,7 +78,7 @@ export class StudioStore implements SceneRepository {
       this.insertScene(firstStory.id, scene);
     }
     for (const element of input.seed?.elements ?? []) {
-      this.insertElement(project.id, element);
+      this.insertElement(project.userId, project.id, element);
     }
 
     this.save();
@@ -191,10 +191,11 @@ export class StudioStore implements SceneRepository {
     this.save();
   }
 
-  private insertElement(projectId: string, input: CreateElementInput): Element {
-    const siblings = this.doc.elements.filter((element) => element.projectId === projectId);
+  private insertElement(userId: string, projectId: string, input: CreateElementInput): Element {
+    const siblings = this.doc.elements.filter((element) => element.userId === userId);
     const element: Element = {
       id: newId("elm_"),
+      userId,
       projectId,
       type: input.type,
       name: input.name,
@@ -207,14 +208,14 @@ export class StudioStore implements SceneRepository {
     return element;
   }
 
-  addElement(projectId: string, input: CreateElementInput): Element {
-    const element = this.insertElement(projectId, input);
+  addElement(userId: string, projectId: string, input: CreateElementInput): Element {
+    const element = this.insertElement(userId, projectId, input);
     this.save();
     return element;
   }
 
-  listElements(projectId: string): Element[] {
-    return this.doc.elements.filter((element) => element.projectId === projectId);
+  listElements(userId: string): Element[] {
+    return this.doc.elements.filter((element) => element.userId === userId);
   }
 
   patchElement(id: string, patch: Partial<Element>): Element {
@@ -224,9 +225,13 @@ export class StudioStore implements SceneRepository {
   }
 
   deleteElement(id: string): void {
-    this.doc.elements = this.doc.elements.filter((element) => element.id !== id);
-    for (const scene of this.doc.scenes) {
-      scene.cast = scene.cast.filter((castId) => castId !== id);
+    const element = this.doc.elements.find((candidate) => candidate.id === id);
+    this.doc.elements = this.doc.elements.filter((candidate) => candidate.id !== id);
+    if (element) {
+      const projects = new Set(this.doc.projects.filter((project) => project.userId === element.userId).map((project) => project.id));
+      for (const scene of this.doc.scenes) {
+        if (projects.has(scene.projectId)) scene.cast = scene.cast.filter((castId) => castId !== id);
+      }
     }
     this.save();
   }

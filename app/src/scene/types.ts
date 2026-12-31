@@ -56,6 +56,9 @@ export interface Take {
 
 export interface Element {
   id: string;
+  /** Owning user; elements are shared across all of this user's projects. */
+  userId: string;
+  /** Project the element was created from (provenance). */
   projectId: string;
   type: ElementType;
   name: string;
