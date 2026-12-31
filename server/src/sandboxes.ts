@@ -383,8 +383,13 @@ function saveTemplate(row: TemplateRow): void {
 async function ensureTemplate(image: string): Promise<string> {
   const existing = readTemplate();
   if (existing && existing.image === image) return existing.diskId;
+  const previous = readTemplate();
   const disk = await p.diskFromImage(config, image, "sandbox-template", registryCredentials(image));
   saveTemplate({ image, diskId: disk.id, createdAt: new Date().toISOString() });
+  // The pull leaves an unnamed disk; drop the previous build so repeated redeploys do not leak.
+  if (previous?.diskId && previous.diskId !== disk.id) {
+    await p.removeDisk(config, previous.diskId).catch(() => undefined);
+  }
   // Drop template disks left behind by earlier builds of the same name.
   const disks = await p.listDisks(config);
   for (const item of disks) {

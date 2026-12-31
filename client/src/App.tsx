@@ -1209,6 +1209,13 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
                 await api.addStory(projectId, title);
               })
             }
+            onApproveAll={() =>
+              void run("approve-all", async () => {
+                for (const row of scenes) {
+                  if (row.promptStatus !== "approved") await api.patchScene(row.id, { promptStatus: "approved" });
+                }
+              })
+            }
           />
         </div>
 
@@ -1751,6 +1758,7 @@ function Scenes({
   onSelect,
   onAdd,
   onAddStory,
+  onApproveAll,
 }: {
   projectId: string;
   stories: Story[];
@@ -1762,9 +1770,12 @@ function Scenes({
   onSelect: (id: string) => void;
   onAdd: (storyId: string, title: string) => void;
   onAddStory: (title: string) => void;
+  onApproveAll: () => void;
 }) {
   const [storyTitle, setStoryTitle] = useState("");
   const [sceneTitle, setSceneTitle] = useState("");
+  const drafts = scenes.filter((scene) => scene.promptStatus !== "approved");
+  const draftsCost = drafts.reduce((sum, scene) => sum + VIDEO_CENTS_PER_SECOND * Math.max(1, scene.duration), 0);
 
   return (
     <section className="card">
@@ -1800,6 +1811,13 @@ function Scenes({
           Add scene
         </button>
       </div>
+      {drafts.length > 0 ? (
+        <div className="row">
+          <button onClick={onApproveAll} disabled={busy === "approve-all"}>
+            {busy === "approve-all" ? "Approving…" : `Approve all drafts (${drafts.length}) · takes ~${cost(draftsCost)}`}
+          </button>
+        </div>
+      ) : null}
       {scenes.length === 0 && <p className="muted">No scenes yet. Describe the film in chat and the agent will plan it.</p>}
       {scenes.map((scene) => (
         <button

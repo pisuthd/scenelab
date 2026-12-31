@@ -36,13 +36,23 @@ for (const machine of machines) {
   }
 }
 
+// Points freeze the disks they were taken from; deleting those breaks restore.
+let pointCount = 0;
+for (const point of await p.listPoints(config)) {
+  const full = await p.getPoint(config, point.id).catch(() => undefined);
+  for (const disk of Object.values(full?.disks ?? {})) keep.add(disk);
+  pointCount += 1;
+}
+
 const disks = await p.listDisks(config);
 let removed = 0;
 for (const disk of disks) {
   if (keep.has(disk.id)) continue;
-  if (!/^(sandbox-template|sandbox-.*-boot|refs-|skills-|restore-)/.test(disk.name ?? "")) continue;
+  const name = disk.name ?? "";
+  // Empty names are one-shot image pulls left behind by ensureTemplate/diskFromImage.
+  if (!(name === "" || /^(sandbox-template|sandbox-.*-boot|refs-|skills-|restore-)/.test(name))) continue;
   const ok = await p.removeDisk(config, disk.id).then(() => true).catch(() => false);
   if (ok) removed += 1;
-  console.log(`${ok ? "removed" : "failed"} ${disk.name} (${disk.id})`);
+  console.log(`${ok ? "removed" : "failed"} ${name || "(unnamed)"} (${disk.id})`);
 }
-console.log(`kept ${keep.size}, removed ${removed} leaked disks`);
+console.log(`kept ${keep.size} (${pointCount} points), removed ${removed} leaked disks`);
