@@ -1,3 +1,4 @@
+import * as crypto from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import * as http from "node:http";
@@ -5,6 +6,7 @@ import type { ServerResponse } from "node:http";
 import { WebSocketServer, WebSocket } from "ws";
 import { streamChat } from "./agent.js";
 import {
+  agentToken,
   currentName,
   currentUserId,
   initialized,
@@ -16,7 +18,7 @@ import {
   writeKey,
 } from "./config.js";
 import { createRun, getRun, publish, subscribe, type Run, type RunEvent } from "./runs.js";
-import { appendMessage, loadHistory, newConversationId } from "./store.js";
+import { appendMessage, conversationFor, loadHistory } from "./store.js";
 import { textToSpeech, transcribeWav, VoiceError } from "./voice.js";
 import { MediaError } from "./media.js";
 import {
@@ -94,15 +96,62 @@ async function readRaw(req: http.IncomingMessage, limit = 8 * 1024 * 1024): Prom
   return Buffer.concat(chunks);
 }
 
-function systemPrompt(): string {
-  return `You are ${currentName()}, a helpful assistant living in user ${currentUserId()}'s scenelab sandbox. Answer concisely. You have tools: shell (full command execution in the sandbox), read_file, write_file, and studio (read/create elements and scenes, read project and takes). Use them to inspect and edit media, run ffmpeg/ffmpeg-skill, and keep the project data in sync.${systemBrief()}`;
+/** Bearer token shared with the SceneLab server; health checks stay open. */
+function authorized(req: http.IncomingMessage): boolean {
+  const expected = agentToken();
+  if (!expected) return true;
+  const header = req.headers.authorization ?? "";
+  const supplied = header.startsWith("Bearer ") ? header.slice(7) : "";
+  if (supplied.length !== expected.length) return false;
+  return crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(expected));
 }
 
-async function runAgent(run: Run, text: string, conversationId: string): Promise<void> {
+function systemPrompt(sceneId?: string): string {
+  return `You are SceneLab, a film director and editor working inside this user's private studio VM. You turn a short brief into a planned, consistent micro-drama or film, then help revise it by chat.
+
+Context
+- The project brief below lists the project, its elements (characters, locations, props) with tokens, its scenes in order, and a skill index.
+${sceneId ? `- The user's selected scene is ${sceneId}; focus edits there unless they say otherwise.` : ""}
+- Read a skill with read_skill only when you need it: the template's main skill for story and shot rules, and ffmpeg-skill for editing and checks. Do not paste skills back to the user.
+
+One-turn planning (when the user asks for a film, e.g. "micro-drama 15s: Two sisters, a secret letter, a storm")
+1. Work out the timing. Default to the requested total length, or 15 s if none is given. Use 3 scenes unless asked otherwise, and split the time evenly (15 s gives 5 s each). Scene durations must add up to the total.
+2. Call plan_film once with the whole plan:
+   - elements: each character (name, look, wardrobe, voice if spoken) and each location (e.g. house interior, storm exterior), plus key props (the letter). Reuse an existing element with the same name instead of creating a duplicate.
+   - scenes: order, title, beat (what changes), duration, shot/camera, dialogue or voiceover, location, cast (element keys), imagePrompt, videoPrompt.
+   - Every scene prompt refers to its cast by token, e.g. {{mina.look}}, and never redescribes a character differently.
+3. Call generate_references once for every new element that has no reference image. Generate each reference once and reuse it.
+4. Reply with a compact plan table (scene, duration, beat, shot, dialogue), the elements created with their reference status, the estimated cost, and: "Prompts are drafts. Approve them to generate."
+Do all of this in one turn. Batch work into single tool calls; never one call per scene or per element.
+
+Consistency rules
+- A character keeps the same face, hair, wardrobe and reference image in every scene unless the story changes it; then say so.
+- A location keeps the same reference across scenes set there.
+- Keep cast order stable within a scene so @ImageN tags stay correct.
+- Keep one visual style for the whole film, from the project style.
+
+After planning
+- Reorder: reorder_scenes with the full ordered list of scene IDs.
+- Rewrite: update_scene for the selected or named scene. Any prompt change returns that scene to draft.
+- Regenerate: generate_takes only for approved scenes, and only when the user asks.
+- Never approve a prompt yourself. Approval is the user's action in the UI.
+- After takes exist, run check_take on each and report failures plainly. Offer one regeneration only if the user agrees.
+- Build the final cut with render_cut in the current scene order, then check it.
+
+Credits
+- A reference image costs 1 credit; video costs 8 credits per second. State the cost before generating. Don't generate references or takes the user didn't ask for, except reference images during the one-turn plan.
+
+Answers
+- Be short. Say what changed, which scenes changed, and what the user should do next. If a tool fails, say what failed and stop; never claim success.
+
+Tools: shell, read_file, write_file, read_skill, get_project, plan_film, generate_references, update_scene, reorder_scenes, generate_takes, check_take, render_cut.${systemBrief()}`;
+}
+
+async function runAgent(run: Run, text: string, conversationId: string, sceneId?: string): Promise<void> {
   appendMessage(conversationId, { role: "user", content: text, at: new Date().toISOString() });
   const history = loadHistory(conversationId);
   const messages = [
-    { role: "system" as const, content: systemPrompt() },
+    { role: "system" as const, content: systemPrompt(sceneId) },
     ...history.map(({ role, content }) => ({ role, content })),
   ];
 
@@ -202,6 +251,8 @@ const server = http.createServer(async (req, res) => {
     const path = url.pathname;
 
     if (req.method === "GET" && path === "/healthz") return sendJson(res, 200, { ok: true });
+
+    if (!authorized(req)) return sendJson(res, 401, { error: "unauthorized" });
 
     if (req.method === "GET" && path === "/ready") {
       return sendJson(res, 200, {
@@ -309,10 +360,12 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       const text = String(body.text ?? "").trim();
       if (!text) throw new HttpError(400, "missing text");
-      const conversationId = String(body.conversationId ?? newConversationId());
+      const projectId = studio()?.project?.id ?? "default";
+      const conversationId = String(body.conversationId ?? conversationFor(projectId));
+      const sceneId = body.sceneId ? String(body.sceneId) : undefined;
       const run = createRun();
       sendJson(res, 202, { runId: run.id, conversationId });
-      void runAgent(run, text, conversationId);
+      void runAgent(run, text, conversationId, sceneId);
       return;
     }
 

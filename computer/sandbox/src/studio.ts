@@ -34,6 +34,15 @@ export interface StudioScene {
   order: number;
 }
 
+export interface StudioTake {
+  id: string;
+  sceneId: string;
+  takeNo: number;
+  status: string;
+  videoPath?: string;
+  selected: boolean;
+}
+
 export interface StudioSnapshot {
   project: {
     id: string;
@@ -48,6 +57,8 @@ export interface StudioSnapshot {
   stories: Array<{ id: string; title: string; summary?: string; order: number }>;
   scenes: StudioScene[];
   elements: StudioElement[];
+  takes?: StudioTake[];
+  creditCents?: number;
 }
 
 let current: StudioSnapshot | undefined;
@@ -72,7 +83,18 @@ export function studio(): StudioSnapshot | undefined {
   return current;
 }
 
-export type PendingOpKind = "project.update" | "elements.create" | "elements.update" | "scenes.create" | "scenes.update";
+export type PendingOpKind =
+  | "project.update"
+  | "elements.create"
+  | "elements.update"
+  | "scenes.create"
+  | "scenes.update"
+  | "scenes.updateBatch"
+  | "scenes.reorder"
+  | "plan.create"
+  | "references.generate"
+  | "takes.generate"
+  | "cut.render";
 
 export interface PendingOp {
   kind: PendingOpKind;
@@ -144,15 +166,39 @@ function applyLocalOp(kind: PendingOpKind, payload: Record<string, unknown>): vo
     });
   }
   if (kind === "scenes.update") {
-    const scene = snap.scenes.find((row) => row.id === payload.id);
-    if (scene) {
-      for (const key of ["title", "description", "location", "prompt", "duration", "ratio"] as const) {
-        if (payload[key] !== undefined) scene[key] = payload[key] as never;
-      }
-      if (Array.isArray(payload.cast)) scene.cast = payload.cast.map(String);
-    
+    patchLocalScene(snap, payload);
+  }
+  if (kind === "scenes.updateBatch" && Array.isArray(payload.scenes)) {
+    for (const row of payload.scenes) {
+      if (row && typeof row === "object") patchLocalScene(snap, row as Record<string, unknown>);
     }
   }
+  if (kind === "scenes.reorder" && Array.isArray(payload.sceneIds)) {
+    const order = payload.sceneIds.map(String);
+    for (const scene of snap.scenes) {
+      const index = order.indexOf(scene.id);
+      if (index >= 0) {
+        scene.order = index;
+      }
+    }
+    snap.scenes.sort((a, b) => a.order - b.order);
+  }
+}
+
+function patchLocalScene(snap: StudioSnapshot, payload: Record<string, unknown>): void {
+  const scene = snap.scenes.find((row) => row.id === payload.id);
+  if (!scene) return;
+  for (const key of ["title", "description", "location", "prompt"] as const) {
+    if (payload[key] !== undefined) {
+      if (key === "prompt" && payload[key] !== scene.prompt) scene.promptStatus = "draft";
+      scene[key] = String(payload[key]);
+    }
+  }
+  for (const key of ["duration"] as const) {
+    if (payload[key] !== undefined) scene[key] = Number(payload[key]);
+  }
+  if (payload.ratio !== undefined) scene.ratio = String(payload.ratio);
+  if (Array.isArray(payload.cast)) scene.cast = payload.cast.map(String);
 }
 
 /** Queue a studio mutation for the server to apply on the next sync; apply locally too. */
@@ -319,10 +365,11 @@ export async function createTake(input: {
 export interface RenderPayload {
   path: string;
   url: string;
+  check?: string;
 }
 
 export async function renderEntries(entries: RenderEntry[], output: string): Promise<RenderPayload> {
   const relative = output.startsWith("/files/") ? output.slice("/files/".length) : output;
-  const result = await renderConcat(entries, relative);
-  return { path: result.path, url: `/files/${result.path}` };
+  const result = await renderConcat(entries, relative, true);
+  return { path: result.path, url: `/files/${result.path}`, check: result.check };
 }

@@ -1,8 +1,10 @@
+import { timingSafeEqual } from "node:crypto";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import * as p from "../../app/src/primitives.js";
 import { config } from "./config.js";
 import { HttpError } from "./errors.js";
 import * as sb from "./sandboxes.js";
+import { listTimings } from "./timings.js";
 import { authRouter, currentUser } from "./auth.js";
 import { studioRouter } from "./studio.js";
 import { studioMediaRouter } from "./studioMedia.js";
@@ -35,7 +37,18 @@ async function readRawBody(req: Request, limit = 8 * 1024 * 1024): Promise<Buffe
 
 const id = (req: Request): string => req.params.id;
 
-/** Signed-in users may only reach their own sandbox; scripts keep the legacy path. */
+/** Operator-only routes use a shared token instead of a user session. */
+function requireAdmin(req: Request): void {
+  const expected = process.env.SCENELAB_ADMIN_TOKEN || process.env.SCENELAB_SERVER_TOKEN;
+  if (!expected) throw new HttpError(403, "admin token not configured");
+  const header = String(req.header("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  const supplied = header || String(req.query.adminToken ?? "") || String(req.body?.adminToken ?? "");
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(403, "admin required");
+}
+
+/** Signed-in users may only reach their own sandbox; scripts must present the admin token. */
 function resolveUserId(req: Request): string {
   const user = currentUser(req);
   const requested = String(req.params.userId ?? req.body?.userId ?? "").trim();
@@ -43,7 +56,10 @@ function resolveUserId(req: Request): string {
     if (requested && requested !== user.id) throw new HttpError(403, "forbidden");
     return user.id;
   }
-  if (requested) return requested;
+  if (requested) {
+    requireAdmin(req);
+    return requested;
+  }
   throw new HttpError(401, "sign in");
 }
 
@@ -60,9 +76,30 @@ api.get("/health", (req, res) => {
   res.json({ ok: true, api: config.api || "from cluster.toml or VIRTAX_API" });
 });
 
+const adminPaths = [/^\/machines/, /^\/disks/, /^\/points/, /^\/networks/, /^\/hosts/, /^\/ports/, /^\/sandboxes$/, /^\/teardown$/];
+api.use((req, _res, next) => {
+  if (adminPaths.some((pattern) => pattern.test(req.path))) {
+    try {
+      requireAdmin(req);
+    } catch (error) {
+      return next(error);
+    }
+  }
+  return next();
+});
+
+api.get(
+  "/timings",
+  wrap(async (req) => {
+    if (!currentUser(req)) requireAdmin(req);
+    return listTimings(40);
+  }),
+);
+
 api.get(
   "/overview",
-  wrap(async () => {
+  wrap(async (req) => {
+    if (!currentUser(req)) requireAdmin(req);
     const [machines, disks, points, networks, hosts, ports] = await Promise.all([
       p.listMachines(config),
       p.listDisks(config),
@@ -83,6 +120,7 @@ api.get(
 api.post(
   "/machines",
   wrap(async (req) => {
+    requireAdmin(req);
     const missing = requireFields(req.body ?? {}, ["name", "image"]);
     if (missing) throw new HttpError(400, `missing ${missing}`);
     return p.createMachine(config, req.body);
@@ -135,12 +173,16 @@ api.post(
 
 api.delete(
   "/machines/:id",
-  wrap(async (req) => p.removeMachine(config, id(req), req.query.disks === "boot" ? "boot" : "all")),
+  wrap(async (req) => {
+    requireAdmin(req);
+    return p.removeMachine(config, id(req), req.query.disks === "boot" ? "boot" : "all");
+  }),
 );
 
 api.post(
   "/machines/:id/exec",
   wrap(async (req) => {
+    requireAdmin(req);
     const command = req.body?.command;
     if (!Array.isArray(command) || command.length === 0) throw new HttpError(400, "missing command");
     return p.execMachine(config, id(req), command.map(String));
@@ -154,7 +196,10 @@ api.get(
 
 api.post(
   "/machines/:id/capture",
-  wrap(async (req) => p.capturePoint(config, id(req), String(req.body?.name ?? `point-${Date.now()}`))),
+  wrap(async (req) => {
+    requireAdmin(req);
+    return p.capturePoint(config, id(req), String(req.body?.name ?? `point-${Date.now()}`));
+  }),
 );
 
 api.get(
@@ -271,7 +316,10 @@ api.delete(
 
 api.get(
   "/sandboxes",
-  wrap(async () => sb.listSandboxes()),
+  wrap(async (req) => {
+    requireAdmin(req);
+    return sb.listSandboxes();
+  }),
 );
 
 api.post(
@@ -318,8 +366,9 @@ api.post(
 api.get(
   "/sandboxes/:userId/stream/:runId",
   wrap(async (req, res) => {
-    const endpoint = await sb.requireEndpoint(resolveUserId(req));
-    const upstream = await fetch(`${endpoint}/stream/${req.params.runId}`);
+    const userId = resolveUserId(req);
+    const endpoint = await sb.requireEndpoint(userId);
+    const upstream = await fetch(`${endpoint}/stream/${req.params.runId}`, { headers: sb.agentHeaders(userId) });
     if (!upstream.ok || !upstream.body) {
       res.writeHead(upstream.status);
       return res.end();
@@ -342,7 +391,8 @@ api.get(
 api.post(
   "/sandboxes/:userId/voice/tts",
   wrap(async (req, res) => {
-    const endpoint = await sb.requireEndpoint(resolveUserId(req));
+    const userId = resolveUserId(req);
+    const endpoint = await sb.requireEndpoint(userId);
     const body = JSON.stringify({
       text: req.body?.text,
       voiceId: req.body?.voiceId,
@@ -350,7 +400,7 @@ api.post(
     });
     const upstream = await fetch(`${endpoint}/voice/tts`, {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...sb.agentHeaders(userId) },
       body,
     });
     const audio = Buffer.from(await upstream.arrayBuffer());
@@ -365,11 +415,12 @@ api.post(
 api.post(
   "/sandboxes/:userId/voice/transcribe",
   wrap(async (req, res) => {
-    const endpoint = await sb.requireEndpoint(resolveUserId(req));
+    const userId = resolveUserId(req);
+    const endpoint = await sb.requireEndpoint(userId);
     const wav = await readRawBody(req);
     const upstream = await fetch(`${endpoint}/voice/transcribe`, {
       method: "POST",
-      headers: { "content-type": "audio/wav" },
+      headers: { "content-type": "audio/wav", ...sb.agentHeaders(userId) },
       body: wav,
     });
     const text = await upstream.text();
@@ -383,7 +434,10 @@ api.post(
 
 api.post(
   "/teardown",
-  wrap(async () => p.teardown(config)),
+  wrap(async (req) => {
+    requireAdmin(req);
+    return p.teardown(config);
+  }),
 );
 
 api.use("/auth", authRouter);

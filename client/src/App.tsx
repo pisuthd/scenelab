@@ -24,6 +24,51 @@ const STUDIO_GRADIENTS = [
 ];
 const studioGradient = (index: number) => STUDIO_GRADIENTS[index % STUDIO_GRADIENTS.length];
 
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
+  onend: (() => void) | null;
+  onerror: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+async function blobToWav(blob: Blob): Promise<Blob> {
+  const context = new AudioContext();
+  try {
+    const buffer = await context.decodeAudioData(await blob.arrayBuffer());
+    const channel = buffer.getChannelData(0);
+    const sampleRate = buffer.sampleRate;
+    const out = new ArrayBuffer(44 + channel.length * 2);
+    const view = new DataView(out);
+    const write = (offset: number, text: string) => {
+      for (let i = 0; i < text.length; i += 1) view.setUint8(offset + i, text.charCodeAt(i));
+    };
+    write(0, "RIFF");
+    view.setUint32(4, 36 + channel.length * 2, true);
+    write(8, "WAVE");
+    write(12, "fmt ");
+    view.setUint32(16, 16, true);
+    view.setUint16(20, 1, true);
+    view.setUint16(22, 1, true);
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    write(36, "data");
+    view.setUint32(40, channel.length * 2, true);
+    for (let i = 0; i < channel.length; i += 1) {
+      const sample = Math.max(-1, Math.min(1, channel[i]));
+      view.setInt16(44 + i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    }
+    return new Blob([out], { type: "audio/wav" });
+  } finally {
+    await context.close().catch(() => undefined);
+  }
+}
+
 function displayName(user: SessionUser): string {
   const name = user.name?.trim();
   if (name) return name;
@@ -910,9 +955,14 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
   const [error, setError] = useState("");
   const [notFound, setNotFound] = useState(false);
   const [renderUrl, setRenderUrl] = useState("");
+  const [renderCheck, setRenderCheck] = useState("");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [chatText, setChatText] = useState("");
   const [sending, setSending] = useState(false);
+  const [changedScenes, setChangedScenes] = useState<Set<string>>(new Set());
+  const [listening, setListening] = useState(false);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const recorderRef = useRef<MediaRecorder | null>(null);
 
   const load = async () => {
     const [proj, st, sc, el] = await Promise.all([
@@ -925,8 +975,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     setStories(st);
     setScenes(sc);
     setElements(el);
-    if (proj.templateId) void api.syncSkills(projectId).catch(() => undefined);
-    void api.sync(projectId).catch(() => undefined);
+    await api.sync(projectId).catch(() => undefined);
     const rows: Record<string, Take[]> = {};
     for (const scene of sc) rows[scene.id] = await api.takes(scene.id);
     setTakes(rows);
@@ -934,6 +983,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     setSandbox(await api.sandbox(userId));
     setOverview(await api.overview().catch(() => null));
     setSelectedScene((current) => current || sc[0]?.id || "");
+    return sc;
   };
 
   useEffect(() => {
@@ -961,14 +1011,91 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
 
   const scene = scenes.find((row) => row.id === selectedScene);
 
-  const sendChat = async () => {
-    const text = chatText.trim();
+  const stopMic = () => {
+    if (recorderRef.current && recorderRef.current.state !== "inactive") {
+      recorderRef.current.stop();
+    }
+    recognitionRef.current?.stop();
+    recognitionRef.current = null;
+    setListening(false);
+  };
+
+  const startMic = async () => {
+    const speechWindow = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+    };
+    const Recognition = speechWindow.SpeechRecognition ?? speechWindow.webkitSpeechRecognition;
+    if (Recognition) {
+      const recognition = new Recognition();
+      recognition.lang = "en-US";
+      recognition.interimResults = false;
+      recognition.maxAlternatives = 1;
+      recognition.onresult = (event) => {
+        const transcript = Array.from({ length: event.results.length }, (_, index) => event.results[index][0].transcript)
+          .join(" ")
+          .trim();
+        if (transcript) setChatText((current) => (current ? `${current} ${transcript}` : transcript));
+      };
+      recognition.onend = () => {
+        recognitionRef.current = null;
+        setListening(false);
+      };
+      recognition.onerror = () => {
+        recognitionRef.current = null;
+        setListening(false);
+      };
+      recognitionRef.current = recognition;
+      setListening(true);
+      recognition.start();
+      return;
+    }
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const recorder = new MediaRecorder(stream);
+      const chunks: Blob[] = [];
+      recorderRef.current = recorder;
+      recorder.ondataavailable = (event) => {
+        if (event.data.size > 0) chunks.push(event.data);
+      };
+      recorder.onstop = async () => {
+        stream.getTracks().forEach((track) => track.stop());
+        recorderRef.current = null;
+        setListening(false);
+        try {
+          const wav = await blobToWav(new Blob(chunks, { type: recorder.mimeType || "audio/webm" }));
+          const result = await api.transcribe(userId, wav);
+          if (result.transcript) setChatText((current) => (current ? `${current} ${result.transcript}` : result.transcript));
+        } catch (cause) {
+          setError(cause instanceof Error ? cause.message : String(cause));
+        }
+      };
+      recorder.start();
+      setListening(true);
+    } catch (cause) {
+      setError(`Microphone unavailable: ${cause instanceof Error ? cause.message : String(cause)}`);
+      setListening(false);
+    }
+  };
+
+  const sendChat = async (override?: string) => {
+    const text = (override ?? chatText).trim();
     if (!text || sending) return;
+    const before = scenes;
     setSending(true);
     setMessages((rows) => [...rows, { role: "user", text }]);
     setChatText("");
+    const finish = () => {
+      setSending(false);
+      void (async () => {
+        const after = await load().catch(() => null);
+        if (!after) return;
+        const beforeMap = new Map(before.map((scene) => [scene.id, JSON.stringify(scene)]));
+        setChangedScenes(new Set(after.filter((scene) => beforeMap.get(scene.id) !== JSON.stringify(scene)).map((scene) => scene.id)));
+      })();
+    };
     try {
-      const { runId } = await api.chat(projectId, text);
+      const { runId } = await api.chat(projectId, text, selectedScene || undefined);
       setMessages((rows) => [...rows, { role: "assistant", text: "" }]);
       const source = new EventSource(`/api/projects/${projectId}/stream/${runId}`);
       source.onmessage = (event) => {
@@ -987,11 +1114,11 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
             return next;
           });
           source.close();
-          setSending(false);
+          finish();
         }
         if (payload.kind === "done") {
           source.close();
-          setSending(false);
+          finish();
         }
       };
     } catch (cause) {
@@ -1017,6 +1144,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
             void run("render", async () => {
               const result = await api.render(projectId);
               setRenderUrl(result.url);
+              setRenderCheck(result.check ?? "");
             })
           }
         >
@@ -1038,6 +1166,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
           <h2>Final cut</h2>
           <video controls src={renderUrl} className="final" />
           <a href={renderUrl}>download</a>
+          {renderCheck ? <pre className="render-check mono">{renderCheck}</pre> : null}
         </section>
       )}
 
@@ -1046,7 +1175,9 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
           <Elements
             projectId={projectId}
             elements={elements}
+            scenes={scenes}
             busy={busy}
+            onSelect={setSelectedScene}
             onAdd={(type, name, look) =>
               void run("element", async () => {
                 await api.addElement(projectId, { type, name, look });
@@ -1066,6 +1197,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
             elements={elements}
             selected={selectedScene}
             busy={busy}
+            changed={changedScenes}
             onSelect={setSelectedScene}
             onAdd={(storyId, title) =>
               void run("scene", async () => {
@@ -1075,35 +1207,6 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
             onAddStory={(title) =>
               void run("story", async () => {
                 await api.addStory(projectId, title);
-              })
-            }
-            onAutoPlan={() =>
-              void run("autoplan", async () => {
-                let storyId = stories[0]?.id;
-                if (!storyId) storyId = (await api.addStory(projectId, "Story 1")).id;
-                const cast = elements.map((element) => element.id);
-                await api.addScene(projectId, {
-                  storyId,
-                  title: "Opening",
-                  description: "Set the scene and introduce the cast.",
-                  cast,
-                  duration: 4,
-                  ratio: project?.aspectRatio ?? "16:9",
-                  prompt: cast.length
-                    ? `{{${elements[0].token}.look}} in the opening shot, slow dolly-in, cinematic.`
-                    : "Opening shot, slow dolly-in, cinematic.",
-                });
-                await api.addScene(projectId, {
-                  storyId,
-                  title: "Closing",
-                  description: "Resolve the moment and end on a strong image.",
-                  cast,
-                  duration: 4,
-                  ratio: project?.aspectRatio ?? "16:9",
-                  prompt: cast.length
-                    ? `{{${elements[0].token}.look}} in the closing shot, static wide, cinematic.`
-                    : "Closing shot, static wide, cinematic.",
-                });
               })
             }
           />
@@ -1117,6 +1220,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
               elements={elements}
               takes={takes[scene.id] ?? []}
               busy={busy}
+              changed={changedScenes.has(scene.id)}
               onPatch={(body) => void run(`patch-${scene.id}`, async () => { await api.patchScene(scene.id, body); })}
               onGenerate={() =>
                 void run(`take-${scene.id}`, async () => {
@@ -1134,7 +1238,26 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
           )}
 
           <section className="card">
-            <h2>Chat</h2>
+            <h2>
+              Chat{" "}
+              <span className="chip editing-chip">
+                {scene ? `Editing: ${scene.title || "Scene"}` : "Whole film"}
+              </span>
+            </h2>
+            <div className="chat-actions">
+              <button type="button" className="chip chip-btn" onClick={() => setChatText("Plan a micro-drama: ")}>
+                Plan film
+              </button>
+              <button type="button" className="chip chip-btn" onClick={() => void sendChat("Write the prompts for the selected scene.")}>
+                Write prompts
+              </button>
+              <button type="button" className="chip chip-btn" onClick={() => void sendChat("Move the selected scene earlier in the order.")}>
+                Move earlier
+              </button>
+              <button type="button" className="chip chip-btn" onClick={() => void sendChat("Generate a new take for the selected scene.")}>
+                New take
+              </button>
+            </div>
             <div className="chat">
               {messages.length === 0 && <p className="muted">Ask the sandbox agent about this project.</p>}
               {messages.map((message, index) => (
@@ -1152,6 +1275,14 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
                 }}
                 placeholder="Message the agent"
               />
+              <button
+                type="button"
+                className={listening ? "mic-btn listening" : "mic-btn"}
+                onClick={() => (listening ? stopMic() : void startMic())}
+                aria-label={listening ? "Stop dictation" : "Dictate with microphone"}
+              >
+                {listening ? "Stop mic" : "Mic"}
+              </button>
               <button onClick={() => void sendChat()} disabled={sending}>
                 {sending ? "…" : "Send"}
               </button>
@@ -1169,6 +1300,158 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
           />
         </div>
       </div>
+      <SceneStrip
+        scenes={scenes}
+        takes={takes}
+        selected={selectedScene}
+        onSelect={setSelectedScene}
+        onReorder={(draggedId, targetId) =>
+          void run("reorder", async () => {
+            const order = scenes.map((scene) => scene.id).filter((id) => id !== draggedId);
+            const targetIndex = order.indexOf(targetId);
+            order.splice(targetIndex < 0 ? order.length : targetIndex, 0, draggedId);
+            for (let index = 0; index < order.length; index += 1) {
+              await api.patchScene(order[index], { order: index });
+            }
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function SceneStrip({
+  scenes,
+  takes,
+  selected,
+  onSelect,
+  onReorder,
+}: {
+  scenes: Scene[];
+  takes: Record<string, Take[]>;
+  selected: string;
+  onSelect: (id: string) => void;
+  onReorder: (draggedId: string, targetId: string) => void;
+}) {
+  const [dragging, setDragging] = useState<string | null>(null);
+  if (scenes.length === 0) return null;
+  return (
+    <section className="scene-strip">
+      <div className="scene-strip-head">
+        <span className="mono">Scenes</span>
+        <span className="muted small">Drag to reorder</span>
+      </div>
+      <div className="scene-strip-track">
+        {scenes.map((scene, index) => {
+          const sceneTakes = takes[scene.id] ?? [];
+          const keeper = sceneTakes.find((take) => take.selected) ?? sceneTakes.find((take) => take.videoPath);
+          return (
+            <div
+              key={scene.id}
+              draggable
+              onDragStart={() => setDragging(scene.id)}
+              onDragEnd={() => setDragging(null)}
+              onDragOver={(event) => event.preventDefault()}
+              onDrop={() => {
+                if (dragging && dragging !== scene.id) onReorder(dragging, scene.id);
+                setDragging(null);
+              }}
+              onClick={() => onSelect(scene.id)}
+              className={`scene-chip ${selected === scene.id ? "active" : ""} ${dragging === scene.id ? "dragging" : ""}`}
+            >
+              <div className="scene-chip-thumb">
+                {keeper?.videoUrl ? <video muted src={keeper.videoUrl} /> : <span>{index + 1}</span>}
+              </div>
+              <div className="scene-chip-body">
+                <strong>{scene.title || `Scene ${index + 1}`}</strong>
+                <span className="muted small">
+                  {scene.duration}s · {scene.promptStatus}
+                </span>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function useClusterEvents(machineId?: string): string[] {
+  const [events, setEvents] = useState<string[]>([]);
+  useEffect(() => {
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(`${proto}://${location.host}/events`);
+    } catch {
+      return;
+    }
+    socket.onmessage = (event) => {
+      let text = String(event.data);
+      try {
+        text = JSON.stringify(JSON.parse(text) as Record<string, unknown>);
+      } catch {
+        // keep raw text
+      }
+      if (machineId && !text.includes(machineId)) return;
+      setEvents((rows) => [text.slice(0, 240), ...rows].slice(0, 12));
+    };
+    return () => socket.close();
+  }, [machineId]);
+  return events;
+}
+
+function SandboxTelemetry({ machineId }: { machineId?: string }) {
+  const [timings, setTimings] = useState<Array<{ at: string; kind: string; ms: number; [key: string]: unknown }>>([]);
+  const events = useClusterEvents(machineId);
+  useEffect(() => {
+    let alive = true;
+    const refresh = () => {
+      api
+        .timings()
+        .then((rows) => {
+          if (alive) setTimings(rows);
+        })
+        .catch(() => undefined);
+    };
+    refresh();
+    const timer = setInterval(refresh, 20_000);
+    return () => {
+      alive = false;
+      clearInterval(timer);
+    };
+  }, []);
+  return (
+    <div className="sandbox-telemetry">
+      <div className="timing-badges">
+        {["boot", "skill", "chat", "plan"].map((kind) => {
+          const row = timings.find((item) => item.kind === kind);
+          if (!row) return null;
+          const detail =
+            kind === "chat" && row.firstTokenMs != null
+              ? `${row.ms}ms · first token ${String(row.firstTokenMs)}ms`
+              : `${row.ms}ms`;
+          return (
+            <span key={kind} className="timing-badge mono">
+              {kind} {detail}
+            </span>
+          );
+        })}
+      </div>
+      {machineId ? (
+        <div className="events-list">
+          <p className="mono events-title">Events</p>
+          {events.length === 0 ? (
+            <p className="muted small">Waiting for events…</p>
+          ) : (
+            events.map((line, index) => (
+              <p key={index} className="mono event-line">
+                {line}
+              </p>
+            ))
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }
@@ -1186,7 +1469,7 @@ function SandboxPanel({
   row: SandboxRow | null;
   overview: Overview | null;
   busy: string;
-  onAction: (key: string, action: () => Promise<SandboxRow>) => void;
+  onAction: (key: string, action: () => Promise<unknown>) => void;
 }) {
   return (
     <section className="card">
@@ -1230,7 +1513,20 @@ function SandboxPanel({
         <button disabled={!row || busy === "restore"} onClick={() => onAction("restore", () => api.restore(projectId))}>
           {busy === "restore" ? "Restoring…" : "Restore checkpoint"}
         </button>
+        <button
+          disabled={!row || busy === "sandbox-terminate"}
+          onClick={() => {
+            if (!window.confirm("Terminate this sandbox? Your media disk is kept for the next boot.")) return;
+            void onAction("sandbox-terminate", async () => {
+              await api.terminateSandbox(userId);
+              return api.sandbox(userId).catch(() => null);
+            });
+          }}
+        >
+          {busy === "sandbox-terminate" ? "Terminating…" : "Terminate"}
+        </button>
       </div>
+      <SandboxTelemetry machineId={row?.machineId} />
       {overview && (
         <p className="muted small">
           Cluster (all users): {overview.machines.length} machines · {overview.disks.length} disks · {overview.points.length} points ·{" "}
@@ -1266,11 +1562,12 @@ function SandboxPage({
     void load();
   }, [userId]);
 
-  const run = async (key: string, action: () => Promise<SandboxRow>) => {
+  const run = async (key: string, action: () => Promise<unknown>) => {
     setBusy(key);
     setError("");
     try {
-      setRow(await action());
+      const result = await action();
+      if (result) setRow(result as SandboxRow);
       await load();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
@@ -1313,11 +1610,23 @@ function SandboxPage({
             <button disabled={!row || busy === "sandbox-resume"} onClick={() => void run("sandbox-resume", () => api.resumeSandbox(userId))}>
               {busy === "sandbox-resume" ? "Resuming…" : "Resume"}
             </button>
+            <button
+              disabled={!row || busy === "sandbox-terminate"}
+              onClick={() => {
+                if (!window.confirm("Terminate this sandbox? Your media disk is kept for the next boot.")) return;
+                void run("sandbox-terminate", async () => {
+                  await api.terminateSandbox(userId);
+                });
+              }}
+            >
+              {busy === "sandbox-terminate" ? "Terminating…" : "Terminate"}
+            </button>
           </div>
           {error && <p className="auth-error">{error}</p>}
           <p className="muted small">
             Idle sandboxes hibernate automatically (default 15 min) and wake on the next request.
           </p>
+          <SandboxTelemetry machineId={row?.machineId} />
           {overview && (
             <p className="muted small">
               Cluster (all users): {overview.machines.length} machines · {overview.disks.length} disks · {overview.points.length} points ·{" "}
@@ -1333,42 +1642,80 @@ function SandboxPage({
 function Elements({
   projectId,
   elements,
+  scenes,
   busy,
+  onSelect,
   onAdd,
   onGenerate,
 }: {
   projectId: string;
   elements: Element[];
+  scenes: Scene[];
   busy: string;
+  onSelect: (sceneId: string) => void;
   onAdd: (type: Element["type"], name: string, look: string) => void;
   onGenerate: (elementId: string) => void;
 }) {
   const [type, setType] = useState<Element["type"]>("character");
   const [name, setName] = useState("");
   const [look, setLook] = useState("");
+  const groups: Array<{ type: Element["type"]; label: string }> = [
+    { type: "character", label: "Characters" },
+    { type: "location", label: "Locations" },
+    { type: "prop", label: "Props" },
+  ];
 
   return (
     <section className="card">
       <h2>Elements · shared across your projects</h2>
-      {elements.map((element) => (
-        <div key={element.id} className="element">
-          <div className="element-head">
-            <strong>
-              {element.name} <span className="muted">({element.token})</span>
-            </strong>
-            <span className="chip">{element.type}</span>
-            <span className="spacer" />
-            <button disabled={busy === `ref-${element.id}`} onClick={() => onGenerate(element.id)}>
-              {busy === `ref-${element.id}` ? "Generating…" : `${element.refs.length ? "Regenerate ref" : "Generate ref"} · ${cost(IMAGE_CENTS)}`}
-            </button>
+      {groups.map((group) => {
+        const rows = elements.filter((element) => element.type === group.type);
+        if (rows.length === 0) return null;
+        return (
+          <div className="element-group" key={group.type}>
+            <p className="mono element-group-label">
+              {group.label} <span>{rows.length}</span>
+            </p>
+            {rows.map((element) => {
+              const usedIn = scenes.filter((scene) => scene.cast.includes(element.id));
+              return (
+                <div key={element.id} className="element">
+                  <div className="element-head">
+                    <strong>
+                      {element.name} <span className="muted">({element.token})</span>
+                    </strong>
+                    <span className="chip">{element.type}</span>
+                    <span className="spacer" />
+                    <button disabled={busy === `ref-${element.id}`} onClick={() => onGenerate(element.id)}>
+                      {busy === `ref-${element.id}` ? "Generating…" : `${element.refs.length ? "Regenerate ref" : "Generate ref"} · ${cost(IMAGE_CENTS)}`}
+                    </button>
+                  </div>
+                  <div className="thumbs">
+                    {element.refs.map((ref) => (
+                      <img key={ref} src={assetUrl(projectId, ref)} alt={element.name} />
+                    ))}
+                  </div>
+                  {usedIn.length > 0 ? (
+                    <div className="element-used">
+                      {usedIn.map((scene, index) => (
+                        <button
+                          key={scene.id}
+                          type="button"
+                          className="chip chip-btn"
+                          onClick={() => onSelect(scene.id)}
+                        >
+                          {scene.title || `Scene ${scenes.indexOf(scene) + 1}`}
+                          {index < usedIn.length - 1 ? "" : ""}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              );
+            })}
           </div>
-          <div className="thumbs">
-            {element.refs.map((ref) => (
-              <img key={ref} src={assetUrl(projectId, ref)} alt={element.name} />
-            ))}
-          </div>
-        </div>
-      ))}
+        );
+      })}
       <div className="row">
         <select value={type} onChange={(event) => setType(event.target.value as Element["type"])}>
           <option value="character">character</option>
@@ -1400,10 +1747,10 @@ function Scenes({
   elements,
   selected,
   busy,
+  changed,
   onSelect,
   onAdd,
   onAddStory,
-  onAutoPlan,
 }: {
   projectId: string;
   stories: Story[];
@@ -1411,10 +1758,10 @@ function Scenes({
   elements: Element[];
   selected: string;
   busy: string;
+  changed: Set<string>;
   onSelect: (id: string) => void;
   onAdd: (storyId: string, title: string) => void;
   onAddStory: (title: string) => void;
-  onAutoPlan: () => void;
 }) {
   const [storyTitle, setStoryTitle] = useState("");
   const [sceneTitle, setSceneTitle] = useState("");
@@ -1452,15 +1799,12 @@ function Scenes({
         >
           Add scene
         </button>
-        <button onClick={onAutoPlan} disabled={busy === "autoplan"}>
-          {busy === "autoplan" ? "Planning…" : "Auto-plan 2 scenes"}
-        </button>
       </div>
-      {scenes.length === 0 && <p className="muted">No scenes yet. Add elements, then auto-plan.</p>}
+      {scenes.length === 0 && <p className="muted">No scenes yet. Describe the film in chat and the agent will plan it.</p>}
       {scenes.map((scene) => (
         <button
           key={scene.id}
-          className={`scene-row ${selected === scene.id ? "active" : ""}`}
+          className={`scene-row ${selected === scene.id ? "active" : ""} ${changed.has(scene.id) ? "changed" : ""}`}
           onClick={() => onSelect(scene.id)}
         >
           <strong>{scene.title}</strong>
@@ -1479,6 +1823,7 @@ function SceneCard({
   elements,
   takes,
   busy,
+  changed,
   onPatch,
   onGenerate,
   onSelect,
@@ -1487,6 +1832,7 @@ function SceneCard({
   elements: Element[];
   takes: Take[];
   busy: string;
+  changed: boolean;
   onPatch: (body: Record<string, unknown>) => void;
   onGenerate: () => void;
   onSelect: (takeId: string) => void;
@@ -1496,7 +1842,7 @@ function SceneCard({
     .filter((element): element is Element => Boolean(element));
 
   return (
-    <section className="card">
+    <section className={`card ${changed ? "changed" : ""}`}>
       <h2>
         {scene.title}{" "}
         <span className={`chip ${scene.promptStatus}`}>{scene.promptStatus === "approved" ? "approved" : "draft"}</span>

@@ -266,23 +266,52 @@ export interface RenderEntry {
 
 export interface RenderResult {
   path: string;
+  check?: string;
 }
 
-/** ffmpeg concat (stream copy) of entries into one MP4 inside the workspace. */
-export async function renderConcat(entries: RenderEntry[], outputPath: string): Promise<RenderResult> {
+/** Join entries in order via ffmpeg-skill (falls back to stream-copy concat), optionally QA-check the result. */
+export async function renderConcat(entries: RenderEntry[], outputPath: string, qa = false): Promise<RenderResult> {
   if (entries.length === 0) throw new MediaError(400, "no entries to render");
+  const specs: string[] = [];
   const lines: string[] = [];
   for (const entry of entries) {
     const full = path.isAbsolute(entry.path) ? entry.path : path.join(workspaceDir, entry.path);
+    if (entry.in !== undefined || entry.out !== undefined) {
+      const from = entry.in ?? 0;
+      specs.push(entry.out !== undefined ? `${full}@${from}-${entry.out}` : `${full}@${from}-`);
+    } else {
+      specs.push(full);
+    }
     lines.push(`file '${full.replace(/'/g, "'\\''")}'`);
     if (entry.in !== undefined) lines.push(`inpoint ${entry.in}`);
     if (entry.out !== undefined) lines.push(`outpoint ${entry.out}`);
   }
-  const concatPath = path.join(workspaceDir, ".narok", `concat-${Date.now()}.txt`);
-  fs.mkdirSync(path.dirname(concatPath), { recursive: true });
-  fs.writeFileSync(concatPath, `${lines.join("\n")}\n`);
   const full = path.isAbsolute(outputPath) ? outputPath : path.join(workspaceDir, outputPath);
   fs.mkdirSync(path.dirname(full), { recursive: true });
-  await execFileAsync("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", concatPath, "-c", "copy", full]);
-  return { path: outputPath };
+
+  let rendered = false;
+  try {
+    await execFileAsync("ffmpeg-skill", ["edit", ...specs, "-o", full], { timeout: 10 * 60_000 });
+    rendered = true;
+  } catch {
+    rendered = false;
+  }
+  if (!rendered) {
+    const concatPath = path.join(workspaceDir, ".narok", `concat-${Date.now()}.txt`);
+    fs.mkdirSync(path.dirname(concatPath), { recursive: true });
+    fs.writeFileSync(concatPath, `${lines.join("\n")}\n`);
+    await execFileAsync("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", concatPath, "-c", "copy", full]);
+  }
+
+  let check: string | undefined;
+  if (qa) {
+    try {
+      const result = await execFileAsync("ffmpeg-skill", ["check", full, "--json"], { timeout: 2 * 60_000 });
+      check = (result.stdout || result.stderr || "ok").trim().slice(0, 4000);
+    } catch (error) {
+      const output = error instanceof Error ? error.message : String(error);
+      check = `check failed: ${output.slice(0, 500)}`;
+    }
+  }
+  return { path: outputPath, check };
 }

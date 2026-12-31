@@ -1,5 +1,5 @@
 import * as fs from "node:fs";
-import { arg, requireUserId, serverUrl } from "./config.js";
+import { adminHeaders, arg, requireUserId, serverUrl } from "./config.js";
 
 const userId = requireUserId();
 const text = arg("--text") ?? process.env.SCENELAB_TTS_TEXT ?? process.env.SCENELAB_TEXT ?? "Hello from scenelab.";
@@ -7,7 +7,7 @@ const output = arg("--out") ?? process.env.SCENELAB_OUT ?? "tts.mp3";
 
 const response = await fetch(`${serverUrl}/api/sandboxes/${encodeURIComponent(userId)}/voice/tts`, {
   method: "POST",
-  headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...adminHeaders() },
   body: JSON.stringify({ text }),
 });
 if (!response.ok) throw new Error(`tts -> ${response.status}: ${(await response.text()).slice(0, 200)}`);

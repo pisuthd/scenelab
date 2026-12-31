@@ -38,8 +38,14 @@ export class OneServerStack extends cdk.Stack {
     }
     securityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), 'http hosts');
     securityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'https hosts');
-    securityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcpRange(30000, 32767), 'public ports tcp');
-    securityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.udpRange(30000, 32767), 'public ports udp');
+    // Sandbox ports are reached through the server proxies, never the open internet:
+    // the host itself (self) plus the operator's admin blocks.
+    securityGroup.addIngressRule(securityGroup, ec2.Port.tcpRange(30000, 32767), 'sandbox ports from control host');
+    securityGroup.addIngressRule(securityGroup, ec2.Port.udpRange(30000, 32767), 'sandbox ports from control host');
+    for (const block of config.adminBlocks) {
+      securityGroup.addIngressRule(ec2.Peer.ipv4(block), ec2.Port.tcpRange(30000, 32767), 'sandbox ports from operator');
+      securityGroup.addIngressRule(ec2.Peer.ipv4(block), ec2.Port.udpRange(30000, 32767), 'sandbox ports from operator');
+    }
 
     let keyName: string | undefined;
     if (config.sshPublicKey) {

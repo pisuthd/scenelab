@@ -2,7 +2,7 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import * as fs from "node:fs";
 import * as path from "node:path";
 import type { CreateElementInput, CreateSceneInput } from "../../app/src/scene/repository.js";
-import type { Cut, Element, Project, Scene, Story, Take, TemplateSeed } from "../../app/src/scene/types.js";
+import type { Cut, Element, Project, Scene, Story, StudioDocument, Take, TemplateSeed } from "../../app/src/scene/types.js";
 import { openRepository } from "./db.js";
 import { currentUser } from "./auth.js";
 import { syncProjectSkills, checkpointProject, restoreProject, projectCheckpoint } from "./sandboxes.js";
@@ -73,6 +73,51 @@ function requireTemplate(templateId: string): TemplateManifest {
 
 const dataDir = process.env.SCENELAB_SERVER_DATA_DIR ?? path.resolve(process.cwd(), "data");
 export const store = openRepository();
+
+interface ProjectDocument {
+  project: Project;
+  stories: Story[];
+  scenes: Scene[];
+  takes: Take[];
+  cuts: Cut[];
+  /** Elements are shared per user (and live on the user's media disk), so they roll back too. */
+  elements: Element[];
+}
+
+function snapshotProjectDocument(projectId: string): ProjectDocument | undefined {
+  const doc = store.snapshot();
+  const project = doc.projects.find((row) => row.id === projectId);
+  if (!project) return undefined;
+  const scenes = doc.scenes.filter((row) => row.projectId === projectId);
+  const sceneIds = new Set(scenes.map((row) => row.id));
+  return {
+    project,
+    stories: doc.stories.filter((row) => row.projectId === projectId),
+    scenes,
+    takes: doc.takes.filter((row) => sceneIds.has(row.sceneId)),
+    cuts: doc.cuts.filter((row) => row.projectId === projectId),
+    elements: doc.elements.filter((row) => row.userId === project.userId),
+  };
+}
+
+function restoreProjectDocument(projectId: string): boolean {
+  const saved = projectCheckpoint(projectId)?.document as ProjectDocument | undefined;
+  if (!saved) return false;
+  const doc = store.snapshot();
+  const currentSceneIds = new Set(doc.scenes.filter((row) => row.projectId === projectId).map((row) => row.id));
+  const userId = saved.project.userId;
+  const merged: StudioDocument = {
+    ...doc,
+    projects: [...doc.projects.filter((row) => row.id !== projectId), saved.project],
+    stories: [...doc.stories.filter((row) => row.projectId !== projectId), ...saved.stories],
+    scenes: [...doc.scenes.filter((row) => row.projectId !== projectId), ...saved.scenes],
+    takes: [...doc.takes.filter((row) => !currentSceneIds.has(row.sceneId)), ...saved.takes],
+    cuts: [...doc.cuts.filter((row) => row.projectId !== projectId), ...saved.cuts],
+    elements: [...doc.elements.filter((row) => row.userId !== userId), ...saved.elements],
+  };
+  store.importDocument(merged);
+  return true;
+}
 
 function requireFields(body: Record<string, unknown>, fields: string[]): string | undefined {
   for (const field of fields) {
@@ -299,7 +344,7 @@ studioRouter.post(
   "/projects/:id/checkpoint",
   wrap(async (req) => {
     const project = ownedProject(req, req.params.id);
-    return checkpointProject(project.id, project.userId);
+    return checkpointProject(project.id, project.userId, snapshotProjectDocument(project.id));
   }),
 );
 
@@ -307,7 +352,9 @@ studioRouter.post(
   "/projects/:id/restore",
   wrap(async (req) => {
     const project = ownedProject(req, req.params.id);
-    return restoreProject(project.id, project.userId);
+    const row = await restoreProject(project.id, project.userId);
+    const documentRestored = restoreProjectDocument(project.id);
+    return { ...row, documentRestored };
   }),
 );
 

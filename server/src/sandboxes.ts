@@ -1,9 +1,11 @@
+import { randomBytes } from "node:crypto";
 import * as fs from "node:fs";
 import * as path from "node:path";
 import { MiB } from "virtax";
 import { parseClusterToml } from "../../app/src/cluster.js";
 import * as p from "../../app/src/primitives.js";
 import { config } from "./config.js";
+import { recordTiming } from "./timings.js";
 
 export interface SandboxRow {
   userId: string;
@@ -14,7 +16,9 @@ export interface SandboxRow {
   endpoint?: string;
   refsDiskId?: string;
   skillsDiskId?: string;
+  skillsSourceDiskId?: string;
   skillsTemplate?: string;
+  token?: string;
   lastUsedAt?: string;
   phase: string;
   createdAt: string;
@@ -38,6 +42,12 @@ function saveRows(rows: Record<string, SandboxRow>): void {
   fs.writeFileSync(dataFile, `${JSON.stringify(rows, null, 2)}\n`, "utf8");
 }
 
+/** Auth header for sandbox-to-agent calls; every VM has its own bearer token. */
+export function agentHeaders(userId: string): Record<string, string> {
+  const token = loadRows()[userId]?.token;
+  return token ? { authorization: `Bearer ${token}` } : {};
+}
+
 function loadRefs(): Record<string, string> {
   try {
     return JSON.parse(fs.readFileSync(refsFile, "utf8")) as Record<string, string>;
@@ -55,7 +65,7 @@ function saveRefs(refs: Record<string, string>): void {
 async function ensureRefsDisk(userId: string): Promise<string | undefined> {
   const wanted = loadRefs()[userId];
   const disks = await p.listDisks(config);
-  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "user";
+  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "") || "user";
   const name = `refs-${safe}`;
   const existing = disks.find((disk) => disk.id === wanted || disk.name === name);
   if (existing) {
@@ -98,7 +108,8 @@ function saveRow(row: SandboxRow): void {
 async function syncSkillPack(row: SandboxRow, templateId: string | undefined): Promise<string | undefined> {
   const entry = templateId ? templateRegistry().find((record) => record.id === templateId) : undefined;
   const wanted = entry?.skillsDisk ? String(entry.skillsDisk) : undefined;
-  if (row.skillsTemplate === templateId && row.skillsDiskId === wanted) return row.skillsDiskId;
+  // Compare against the source template disk; row.skillsDiskId is the per-user copy.
+  if (row.skillsTemplate === templateId && row.skillsDiskId && row.skillsSourceDiskId === wanted) return row.skillsDiskId;
 
   if (row.skillsDiskId) {
     const previous = row.skillsTemplate;
@@ -109,34 +120,55 @@ async function syncSkillPack(row: SandboxRow, templateId: string | undefined): P
       await p.execMachine(config, row.machineId, ["rm", "-rf", `/srv/computer/skills/${previous}`]).catch(() => undefined);
     }
     row.skillsDiskId = undefined;
+    row.skillsSourceDiskId = undefined;
     row.skillsTemplate = undefined;
   }
   if (!wanted || !templateId) {
     saveRow(row);
     return undefined;
   }
-  const copyId = await p.copyDiskRetry(config, wanted, `skills-${templateId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20)}-${row.userId.slice(0, 10)}`);
+  const skillStarted = Date.now();
+  const userSafe = row.userId.replace(/[^A-Za-z0-9_-]/g, "") || "user";
+  const copyId = await p.copyDiskRetry(
+    config,
+    wanted,
+    `skills-${templateId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20)}-${userSafe}`,
+  );
   await p.execMachine(config, row.machineId, ["mkdir", "-p", `/srv/computer/skills/${templateId}`]).catch(() => undefined);
   await p.plugDisk(config, row.machineId, { name: "skills", disk: copyId, mountAt: `/srv/computer/skills/${templateId}` });
-  // Drop stale copies of earlier syncs for this user.
-  const prefix = `skills-`;
-  const userTag = row.userId.slice(0, 10);
+  // Drop stale copies for this exact user (full id suffix), never the live copy.
+  const nameSuffix = `-${userSafe}`;
   for (const disk of await p.listDisks(config)) {
-    if (disk.id !== copyId && (disk.name ?? "").startsWith(prefix) && (disk.name ?? "").includes(userTag)) {
+    const name = disk.name ?? "";
+    if (disk.id !== copyId && name.startsWith("skills-") && name.endsWith(nameSuffix)) {
       await p.removeDisk(config, disk.id).catch(() => undefined);
     }
   }
   row.skillsDiskId = copyId;
+  row.skillsSourceDiskId = wanted;
   row.skillsTemplate = templateId;
   saveRow(row);
+  recordTiming("skill", Date.now() - skillStarted, { templateId });
   return copyId;
 }
 
-/** Make sure a project's template skill pack is plugged into its user's sandbox. */
+const skillSyncs = new Map<string, Promise<string | undefined>>();
+
+/** Make sure a project's template skill pack is plugged into its user's sandbox, one sync at a time. */
 export async function syncProjectSkills(project: { id: string; userId: string; templateId?: string }): Promise<string | undefined> {
-  const row = loadRows()[project.userId];
-  if (!row?.machineId) return undefined;
-  return syncSkillPack(row, project.templateId);
+  if (!loadRows()[project.userId]?.machineId) return undefined;
+  const previous = skillSyncs.get(project.userId) ?? Promise.resolve(undefined);
+  const task = previous.catch(() => undefined).then(() => {
+    const row = loadRows()[project.userId];
+    if (!row?.machineId) return undefined;
+    return syncSkillPack(row, project.templateId);
+  });
+  skillSyncs.set(project.userId, task);
+  try {
+    return await task;
+  } finally {
+    if (skillSyncs.get(project.userId) === task) skillSyncs.delete(project.userId);
+  }
 }
 
 interface Checkpoint {
@@ -144,6 +176,8 @@ interface Checkpoint {
   machineId: string;
   endpoint?: string;
   createdAt: string;
+  /** Project-scoped SQLite rows captured alongside the VM point. */
+  document?: unknown;
 }
 
 function checkpointsFile(): string {
@@ -164,19 +198,38 @@ function saveCheckpoints(rows: Record<string, Checkpoint>): void {
 }
 
 /** Capture a full sandbox snapshot (memory + disks) for a project — "just in case" undo. */
-export async function checkpointProject(projectId: string, userId: string): Promise<Checkpoint> {
+export async function checkpointProject(projectId: string, userId: string, document?: unknown): Promise<Checkpoint> {
   const row = loadRows()[userId];
   if (!row?.machineId) throw new Error("no sandbox for user");
   const safe = projectId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "project";
   const point = await p.capturePoint(config, row.machineId, `chk-${safe}-${Date.now()}`);
-  const checkpoint: Checkpoint = { point: point.id, machineId: row.machineId, endpoint: row.endpoint, createdAt: new Date().toISOString() };
+  const checkpoint: Checkpoint = {
+    point: point.id,
+    machineId: row.machineId,
+    endpoint: row.endpoint,
+    createdAt: new Date().toISOString(),
+    document,
+  };
   const rows = loadCheckpoints();
+  const previous = rows[projectId];
   rows[projectId] = checkpoint;
   saveCheckpoints(rows);
+  if (previous && previous.point !== point.id) await p.removePoint(config, previous.point).catch(() => undefined);
   return checkpoint;
 }
 
-/** Restore the sandbox from a captured point: remove the old machine, fork from the point. */
+/** Networks are per user so one studio cannot talk to another's VM. */
+async function ensureNetwork(userId: string): Promise<string | undefined> {
+  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "") || "user";
+  const name = `sandbox-${safe}`;
+  const networks = await p.listNetworks(config);
+  const found = networks.find((network) => network.name === name);
+  if (found) return found.id;
+  const created = await p.createNetwork(config, name);
+  return created.id;
+}
+
+/** Restore the sandbox from a captured point: fork first, switch records, keep the old VM on failure. */
 export async function restoreProject(projectId: string, userId: string): Promise<SandboxRow> {
   const checkpoint = loadCheckpoints()[projectId];
   if (!checkpoint) throw new Error("no checkpoint for project");
@@ -185,59 +238,78 @@ export async function restoreProject(projectId: string, userId: string): Promise
 
   const old = await p.getMachine(config, row.machineId).catch(() => undefined);
   const point = await p.getPoint(config, checkpoint.point).catch(() => undefined);
-  const disks = point?.disks ?? {};
+  if (!point) throw new Error("checkpoint point not found");
+  const disks = point.disks ?? {};
   // Point disks are frozen: copy each one and attach the copies.
   const devices: Array<{ name: string; disk: string; mountAt?: string }> = [];
   let network: string | undefined;
   for (const device of old?.devices ?? []) {
     if (device.kind === "net") network = device.network;
   }
-  const safeRestore = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "user";
+  const safeRestore = userId.replace(/[^A-Za-z0-9_-]/g, "") || "user";
+  const stamp = Date.now();
   for (const [name, disk] of Object.entries(disks)) {
     if (name === "boot") continue;
-    const copy = await p.copyDiskRetry(config, disk, `restore-${name}-${safeRestore}-${Date.now()}`);
+    const copy = await p.copyDiskRetry(config, disk, `restore-${name}-${safeRestore}-${stamp}`);
     const previous = old?.devices.find((device) => device.kind === "block" && device.name === name);
     devices.push({ name, disk: copy, mountAt: previous?.kind === "block" ? previous.mountAt : undefined });
   }
 
-  await p.stopMachine(config, row.machineId).catch(() => undefined);
-
-  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "user";
+  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "") || "user";
   let machine: Awaited<ReturnType<typeof p.forkFromPoint>>;
   try {
-    await p.removeMachine(config, row.machineId, "boot").catch(() => undefined);
-    machine = await p.forkFromPoint(config, checkpoint.point, { name: `sandbox-${safe}`, network, disks: devices });
+    machine = await p.forkFromPoint(config, checkpoint.point, { name: `sandbox-${safe}-r${stamp}`, network, disks: devices });
   } catch (error) {
     try {
-      machine = await p.forkFromPoint(config, checkpoint.point, { name: `sandbox-${safe}`, network, disks: devices.map(({ name, disk }) => ({ name, disk })) });
+      machine = await p.forkFromPoint(config, checkpoint.point, {
+        name: `sandbox-${safe}-r${stamp}-b`,
+        network,
+        disks: devices.map(({ name, disk }) => ({ name, disk })),
+      });
     } catch (second) {
-      await bootSandbox(userId).catch(() => undefined);
+      // Old studio is still running; drop only the copies made for this attempt.
+      for (const device of devices) await p.removeDisk(config, device.disk).catch(() => undefined);
       throw second;
     }
   }
-  if (row.portId) await p.releasePort(config, row.portId).catch(() => undefined);
+
+  const host = ingressHost();
+  if (!host) throw new Error("no ingress host: set SCENELAB_INGRESS_PUBLIC_IP or run from cluster.toml");
   const port = await p.allocatePort(
     config,
     process.env.SCENELAB_SANDBOX_RANGE ?? "ports",
     { machine: machine.id, net: "eth0", port: 8080 },
-    `sandbox-${safe}`,
+    `sandbox-${safe}-r${stamp}`,
   );
-  const host = ingressHost();
-  if (!host) throw new Error("no ingress host: set SCENELAB_INGRESS_PUBLIC_IP or run from cluster.toml");
   const endpoint = `http://${host}:${port.port}`;
 
+  // New VM is live; only now retire the old one and its port/media disks.
+  if (old) {
+    await p.stopMachine(config, row.machineId).catch(() => undefined);
+    await p.removeMachine(config, row.machineId, "boot").catch(() => undefined);
+  }
+  if (row.portId) await p.releasePort(config, row.portId).catch(() => undefined);
+
+  const refsDevice = devices.find((device) => device.name === "refs");
+  const skillsDevice = devices.find((device) => device.name === "skills");
+  const previousRefs = row.refsDiskId;
+  const previousSkills = row.skillsDiskId;
   const rows = loadRows();
   const updated: SandboxRow = {
     ...row,
     machineId: machine.id,
     portId: port.id,
     endpoint,
+    refsDiskId: refsDevice?.disk ?? row.refsDiskId,
+    skillsDiskId: skillsDevice?.disk ?? row.skillsDiskId,
     phase: "running",
     updatedAt: new Date().toISOString(),
   };
   rows[userId] = updated;
   saveRows(rows);
-  await configure(endpoint, userId);
+  await configure(endpoint, userId, updated.token);
+  if (previousRefs && previousRefs !== updated.refsDiskId) await p.removeDisk(config, previousRefs).catch(() => undefined);
+  if (previousSkills && previousSkills !== updated.skillsDiskId) await p.removeDisk(config, previousSkills).catch(() => undefined);
   return touch(updated);
 }
 
@@ -253,25 +325,16 @@ function ingressHost(): string | undefined {
   return ingress?.ssh.replace(/^[^@]+@/, "");
 }
 
-async function ensureNetwork(): Promise<string | undefined> {
-  const wanted = process.env.SCENELAB_SANDBOX_NETWORK;
-  if (wanted) return wanted;
-  const networks = await p.listNetworks(config);
-  const found = networks.find((network) => network.name === "sandboxes");
-  if (found) return found.id;
-  const created = await p.createNetwork(config, "sandboxes");
-  return created.id;
-}
-
-async function configure(endpoint: string, userId: string): Promise<void> {
+async function configure(endpoint: string, userId: string, token?: string): Promise<void> {
   const response = await fetch(`${endpoint}/configure`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...agentHeaders(userId), ...(token ? { authorization: `Bearer ${token}` } : {}) },
     body: JSON.stringify({
       userId,
       name: `agent-${userId}`,
       apiUrl: process.env.PROVIDER_BASE_URL,
       model: process.env.PROVIDER_MODEL,
+      agentToken: token ?? loadRows()[userId]?.token,
     }),
   });
   if (!response.ok) {
@@ -340,6 +403,7 @@ function registryCredentials(image: string): { username: string; password: strin
 }
 
 export async function bootSandbox(userId: string): Promise<SandboxRow> {
+  const started = Date.now();
   const rows = loadRows();
   const existing = rows[userId];
   if (existing) {
@@ -349,24 +413,26 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
       rows[userId] = row;
       saveRows(rows);
       await wakeIfHibernated(row);
-      return touch(loadRows()[userId] ?? row);
+      const warm = loadRows()[userId] ?? row;
+      recordTiming("boot", Date.now() - started, { warm: true });
+      return touch(warm);
     }
   }
 
   const image = requireImage();
-  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "user";
-  const network = await ensureNetwork();
+  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "") || "user";
+  const network = await ensureNetwork(userId);
   const templateId = await ensureTemplate(image);
   const clone = await p.copyDisk(config, templateId, `sandbox-${safe}-boot`);
-  const refsDiskId = await ensureRefsDisk(userId).catch((error) => {
-    console.warn(`refs disk for ${userId} unavailable: ${String(error)}`);
-    return undefined;
-  });
+  const refsDiskId = await ensureRefsDisk(userId);
+  if (!refsDiskId) throw new Error("refs disk could not be attached; refusing to boot");
+  const token = randomBytes(24).toString("hex");
   const env: Record<string, string> = {
     PORT: "8080",
     WORKSPACE_DIR: "/srv/computer/workspace",
     AGENT_USER_ID: userId,
     AGENT_NAME: `agent-${safe}`,
+    AGENT_TOKEN: token,
   };
   if (process.env.PROVIDER_BASE_URL) env.PROVIDER_BASE_URL = process.env.PROVIDER_BASE_URL;
   if (process.env.PROVIDER_MODEL) env.PROVIDER_MODEL = process.env.PROVIDER_MODEL;
@@ -406,7 +472,7 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
   const host = ingressHost();
   if (!host) throw new Error("no ingress host: set SCENELAB_INGRESS_PUBLIC_IP or run from cluster.toml");
   const endpoint = `http://${host}:${port.port}`;
-  await configure(endpoint, userId);
+  await configure(endpoint, userId, token);
 
   const row: SandboxRow = {
     userId,
@@ -416,12 +482,14 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
     portId: port.id,
     endpoint,
     refsDiskId,
+    token,
     phase: "running",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
   };
   rows[userId] = row;
   saveRows(rows);
+  recordTiming("boot", Date.now() - started, { warm: false });
   return row;
 }
 
@@ -511,17 +579,18 @@ export async function terminateSandbox(userId: string): Promise<{ ok: true; user
   await p.stopMachine(config, row.machineId).catch(() => undefined);
   await p.removeMachine(config, row.machineId, "boot").catch(() => undefined);
   if (row.portId) await p.releasePort(config, row.portId).catch(() => undefined);
+  if (row.skillsDiskId) await p.removeDisk(config, row.skillsDiskId).catch(() => undefined);
   delete rows[userId];
   saveRows(rows);
   return { ok: true, userId };
 }
 
-export async function chat(userId: string, text: string): Promise<{ runId: string; conversationId: string }> {
+export async function chat(userId: string, text: string, sceneId?: string): Promise<{ runId: string; conversationId: string }> {
   const endpoint = await requireEndpoint(userId);
   const response = await fetch(`${endpoint}/task`, {
     method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({ text }),
+    headers: { "content-type": "application/json", ...agentHeaders(userId) },
+    body: JSON.stringify({ text, sceneId }),
   });
   if (!response.ok) throw new Error(`task failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
   return (await response.json()) as { runId: string; conversationId: string };

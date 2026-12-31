@@ -159,11 +159,11 @@ export const api = {
     request<Take>(`/takes/${takeId}/select`, { method: "POST", body: JSON.stringify({ sceneId }) }),
   cut: (projectId: string) => request<Cut>(`/projects/${projectId}/cut`, { method: "POST" }),
   render: (projectId: string) =>
-    request<Cut & { url: string }>(`/projects/${projectId}/render`, { method: "POST" }),
-  chat: (projectId: string, text: string) =>
+    request<Cut & { url: string; check?: string }>(`/projects/${projectId}/render`, { method: "POST" }),
+  chat: (projectId: string, text: string, sceneId?: string) =>
     request<{ runId: string; conversationId: string }>(`/projects/${projectId}/chat`, {
       method: "POST",
-      body: JSON.stringify({ text }),
+      body: JSON.stringify({ text, sceneId }),
     }),
   sandbox: async (userId: string): Promise<SandboxRow | null> => {
     try {
@@ -178,7 +178,20 @@ export const api = {
     request<SandboxRow>(`/sandboxes/${encodeURIComponent(userId)}/suspend`, { method: "POST" }),
   resumeSandbox: (userId: string) =>
     request<SandboxRow>(`/sandboxes/${encodeURIComponent(userId)}/resume`, { method: "POST" }),
+  terminateSandbox: (userId: string) =>
+    request<{ ok: boolean; userId: string }>(`/sandboxes/${encodeURIComponent(userId)}/terminate`, { method: "POST" }),
+  transcribe: async (userId: string, wav: Blob): Promise<{ transcript: string }> => {
+    const response = await fetch(`/api/sandboxes/${encodeURIComponent(userId)}/voice/transcribe`, {
+      method: "POST",
+      headers: { "content-type": "audio/wav" },
+      body: wav,
+    });
+    const text = await response.text();
+    if (!response.ok) throw new Error(text.slice(0, 200) || `${response.status}`);
+    return JSON.parse(text) as { transcript: string };
+  },
   overview: () => request<Overview>("/overview"),
+  timings: () => request<Array<{ at: string; kind: string; ms: number; [key: string]: unknown }>>("/timings"),
   authMe: () => request<SessionUser>("/auth/me"),
   updateName: (name: string) =>
     request<SessionUser>("/auth/me", { method: "PATCH", body: JSON.stringify({ name }) }),

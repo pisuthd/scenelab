@@ -32,6 +32,7 @@ export interface CreateElementInput {
 /** Storage contract shared by the JSON and SQLite implementations. */
 export interface SceneRepository {
   snapshot(): StudioDocument;
+  importDocument(document: StudioDocument): void;
 
   createProject(input: CreateProjectInput): Project;
   listProjects(userId?: string): Project[];

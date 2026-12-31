@@ -51,6 +51,11 @@ export class StudioStore implements SceneRepository {
     return structuredClone(this.doc);
   }
 
+  importDocument(document: StudioDocument): void {
+    this.doc = structuredClone(document);
+    this.save();
+  }
+
   createProject(input: CreateProjectInput): Project {
     const timestamp = now();
     const project: Project = {

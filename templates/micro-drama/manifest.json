@@ -1,0 +1,12 @@
+{
+  "id": "micro-drama",
+  "name": "Micro-Drama 15s",
+  "description": "Turn a one-line pitch into a 15-second vertical micro-drama using the Script-to-Video production workflow, with a hook, conflict and cliffhanger.",
+  "skills": ["Micro-Drama", "Script-to-Video", "Prompt Writing", "Media Generation", "Composition Delivery"],
+  "defaults": { "aspectRatio": "9:16", "resolution": "720p", "duration": 5 },
+  "scaffold": {
+    "stories": [{ "title": "Micro-drama", "summary": "" }],
+    "scenes": [],
+    "elements": []
+  }
+}

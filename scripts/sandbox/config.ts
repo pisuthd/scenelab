@@ -12,10 +12,13 @@ export function requireUserId(): string {
   return value;
 }
 
+export const adminHeaders = (): Record<string, string> =>
+  process.env.SCENELAB_ADMIN_TOKEN ? { authorization: `Bearer ${process.env.SCENELAB_ADMIN_TOKEN}` } : {};
+
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${serverUrl}/api${path}`, {
     ...init,
-    headers: { "content-type": "application/json", ...(init?.headers ?? {}) },
+    headers: { "content-type": "application/json", ...adminHeaders(), ...(init?.headers ?? {}) },
   });
   if (!response.ok) {
     throw new Error(`${init?.method ?? "GET"} ${path} -> ${response.status}: ${(await response.text()).slice(0, 200)}`);

@@ -1,4 +1,4 @@
-import { api, arg, requireUserId, serverUrl } from "./config.js";
+import { adminHeaders, api, arg, requireUserId, serverUrl } from "./config.js";
 
 const userId = requireUserId();
 const text = arg("--text") ?? process.env.SCENELAB_TEXT ?? "Hello!";
@@ -7,7 +7,9 @@ const started = await api<{ runId: string; conversationId: string }>(`/sandboxes
   body: JSON.stringify({ text }),
 });
 
-const response = await fetch(`${serverUrl}/api/sandboxes/${encodeURIComponent(userId)}/stream/${started.runId}`);
+const response = await fetch(`${serverUrl}/api/sandboxes/${encodeURIComponent(userId)}/stream/${started.runId}`, {
+  headers: adminHeaders(),
+});
 const body = await response.text();
 const events = body
   .split("\n")

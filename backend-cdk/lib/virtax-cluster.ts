@@ -74,11 +74,14 @@ export class VirtaxCluster extends Construct {
     });
     ingressSecurityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(80), 'http hosts');
     ingressSecurityGroup.addIngressRule(ec2.Peer.anyIpv4(), ec2.Port.tcp(443), 'https hosts');
-    ingressSecurityGroup.addIngressRule(
-      ec2.Peer.anyIpv4(),
-      ec2.Port.tcpRange(props.publicPortsFrom, props.publicPortsTo),
-      'public ports',
-    );
+    // Sandbox port range stays private to operator blocks; the server proxies app traffic.
+    for (const cidr of props.adminBlocks) {
+      ingressSecurityGroup.addIngressRule(
+        ec2.Peer.ipv4(cidr),
+        ec2.Port.tcpRange(props.publicPortsFrom, props.publicPortsTo),
+        `sandbox ports from ${cidr}`,
+      );
+    }
 
     // ------------------------------------------------------------------- storage
     const bucket = new s3.Bucket(this, 'PoolBucket', {
