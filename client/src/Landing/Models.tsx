@@ -1,20 +1,26 @@
-import { MODELS } from "./data";
+import { MODEL_GROUPS } from "./data";
 import SectionHeading from "./SectionHeading";
 
 export default function Models() {
   return (
     <section id="models" className="landing-section">
       <SectionHeading
-        title="The right model for each job"
-        lede="Images define the look, video brings it to life."
+        label="05 / Models"
+        title="The right model for each job."
+        lede="The agent picks the best model for each scene, or you choose."
       />
-      <div className="section-grid two">
-        {MODELS.map((model) => (
-          <div className="info-card" key={model.name}>
-            <span className={`badge ${model.kind}`}>{model.kind}</span>
-            <h3>{model.name}</h3>
-            <p>{model.body}</p>
-            <p className="muted">{model.note}</p>
+      <div className="model-grid">
+        {MODEL_GROUPS.map((group) => (
+          <div className="model-panel" key={group.kind}>
+            <p className="mono model-kind">{group.kind}</p>
+            <ul className="model-list">
+              {group.models.map((model) => (
+                <li key={model.name}>
+                  <span>{model.name}</span>
+                  <span className="mono model-price">{model.price}</span>
+                </li>
+              ))}
+            </ul>
           </div>
         ))}
       </div>

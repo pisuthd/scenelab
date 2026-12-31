@@ -1,18 +1,40 @@
 import { TEMPLATE_CARDS } from "./data";
-import SectionHeading from "./SectionHeading";
 
-export default function Templates() {
+export default function Templates({ onStart }: { onStart: () => void }) {
   return (
     <section id="templates" className="landing-section">
-      <SectionHeading
-        title="Start with a crew that knows the format"
-        lede="Five starting points, each a project of its own."
-      />
-      <div className="section-grid">
-        {TEMPLATE_CARDS.map(([name, description]) => (
-          <div className="info-card template-card" key={name}>
-            <h3>{name}</h3>
-            <p>{description}</p>
+      <p className="section-label mono">03 / Templates</p>
+      <div className="section-head-row">
+        <h2 className="section-title">Start from a skill, not a blank page.</h2>
+        <a
+          href="#login"
+          className="mono accent-link"
+          onClick={(event) => {
+            event.preventDefault();
+            onStart();
+          }}
+        >
+          All templates →
+        </a>
+      </div>
+      <div className="template-grid">
+        {TEMPLATE_CARDS.map((card) => (
+          <div className="template-tile" key={card.name}>
+            <div className="template-thumb" style={{ background: card.gradient }}>
+              <div className="shine" />
+            </div>
+            <h3>{card.name}</h3>
+            <p className="muted">{card.body}</p>
+            <a
+              href="#login"
+              className="mono accent-link template-cta"
+              onClick={(event) => {
+                event.preventDefault();
+                onStart();
+              }}
+            >
+              Use this template →
+            </a>
           </div>
         ))}
       </div>

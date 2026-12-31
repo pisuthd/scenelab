@@ -30,8 +30,8 @@ export default function Hero({
 
   const closeMenu = () => setMenuOpen(false);
 
-  const scrollToLogin = () => {
-    onModeChange("signin");
+  const signUp = () => {
+    onModeChange("signup");
     document.getElementById("login")?.scrollIntoView({ behavior: "smooth", block: "center" });
   };
 
@@ -128,10 +128,7 @@ export default function Hero({
       <header className="navbar">
         <Brand />
         <nav className="nav-center">
-          <a className="navlink" href="#community">
-            Showcase
-          </a>
-          <a className="navlink" href="#how-it-works">
+          <a className="navlink" href="#how">
             How it works
           </a>
           <a className="navlink" href="#templates">
@@ -139,6 +136,9 @@ export default function Hero({
           </a>
           <a className="navlink" href="#models">
             Models
+          </a>
+          <a className="navlink" href="#community">
+            Community
           </a>
           <div className="more-wrap">
             <button
@@ -152,6 +152,8 @@ export default function Hero({
             </button>
             {moreOpen ? (
               <div className="more-menu" onMouseDown={(event) => event.preventDefault()}>
+                <a href="#credits">Credits</a>
+                <a href="#faq">FAQ</a>
                 <a href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer">
                   GitHub
                 </a>
@@ -160,9 +162,6 @@ export default function Hero({
           </div>
         </nav>
         <div className="nav-right">
-          <button type="button" className="nav-signin" onClick={scrollToLogin}>
-            Sign in
-          </button>
           <button
             type="button"
             className="nav-burger"
@@ -175,10 +174,7 @@ export default function Hero({
         </div>
         {menuOpen ? (
           <div className="nav-mobile">
-            <a className="navlink" href="#community" onClick={closeMenu}>
-              Showcase
-            </a>
-            <a className="navlink" href="#how-it-works" onClick={closeMenu}>
+            <a className="navlink" href="#how" onClick={closeMenu}>
               How it works
             </a>
             <a className="navlink" href="#templates" onClick={closeMenu}>
@@ -186,6 +182,15 @@ export default function Hero({
             </a>
             <a className="navlink" href="#models" onClick={closeMenu}>
               Models
+            </a>
+            <a className="navlink" href="#community" onClick={closeMenu}>
+              Community
+            </a>
+            <a className="navlink" href="#credits" onClick={closeMenu}>
+              Credits
+            </a>
+            <a className="navlink" href="#faq" onClick={closeMenu}>
+              FAQ
             </a>
             <a className="navlink" href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer">
               GitHub
@@ -234,6 +239,13 @@ export default function Hero({
         </div>
         <AuthCard mode={mode} onModeChange={onModeChange} onLogin={onLogin} />
       </main>
+
+      <aside className="hero-cta">
+        <p>$1 in credits when you sign up. Try Nano Banana 3, FLUX-3.1, HappyWan, Muse Video 3 and more.</p>
+        <button type="button" className="hero-cta-btn" onClick={signUp}>
+          Sign up free
+        </button>
+      </aside>
     </section>
   );
 }

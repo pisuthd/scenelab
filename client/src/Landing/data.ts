@@ -28,42 +28,89 @@ export const TEMPLATES = [
   },
 ];
 
-export const TEMPLATE_CARDS = [
-  ["Script-to-Video", "Upload a script; get a board, cast, shots and edit."],
-  ["Product Promo", "Product images and selling points become a commercial."],
-  ["HappyWan Fashion Ad", "Product, brand assets and script become a fashion TVC."],
-  ["K-Pop Choreographer", "Music and dancer refs become choreography videos."],
-  ["Blank Film", "An empty story with the core workflow."],
-] as const;
-
 export const STEPS = [
-  { title: "Plan by chatting", body: "Describe the idea and the agent drafts the scenes.", mock: "chat" },
-  { title: "Approve the storyboard", body: "See every scene before spending on takes.", mock: "thumbs" },
-  { title: "Cut in the sandbox", body: "Pick your keepers and assemble the video.", mock: "timeline" },
-] as const;
+  { title: "Pick a template", body: "Micro-drama, product ad, K-pop — start from a loaded skill." },
+  { title: "Approve the plan", body: "See every scene before anything is generated." },
+  { title: "Export", body: "Cut, tweak, download. Your master stays in the studio." },
+];
 
-export const MODELS = [
+export interface TemplateCard {
+  name: string;
+  body: string;
+  gradient: string;
+}
+
+export const TEMPLATE_CARDS: TemplateCard[] = [
   {
-    kind: "video",
-    name: "Muse Video 2",
-    body: "Generates takes from approved prompts.",
-    note: "Cheapest defaults: 4 s clips at 720p, sequential.",
+    name: "K-pop Choreographer",
+    body: "Music + dancer refs → synchronized routines.",
+    gradient: "linear-gradient(135deg,#d946ef,#7e22ce,#312e81)",
   },
   {
-    kind: "image",
-    name: "Muse Image 2",
-    body: "Creates cast, location and prop references.",
-    note: "Shared across every scene that needs them.",
+    name: "Product Promo",
+    body: "Product shots + selling points → a commercial.",
+    gradient: "linear-gradient(135deg,#fcd34d,#f97316,#be123c)",
   },
-] as const;
+  {
+    name: "Micro-drama",
+    body: "Upload a script → board, cast, shoot, edit.",
+    gradient: "linear-gradient(135deg,#67e8f9,#2563eb,#0f172a)",
+  },
+];
 
-export const COMMUNITY_FRAMES = [
-  { aspect: "9 / 16", gradient: "linear-gradient(135deg,#fdba74,#e11d48,#312e81)" },
-  { aspect: "1 / 1", gradient: "linear-gradient(135deg,#7dd3fc,#4f46e5,#020617)" },
-  { aspect: "16 / 9", gradient: "linear-gradient(135deg,#e879f9,#6b21a8,#000)" },
-  { aspect: "3 / 4", gradient: "linear-gradient(135deg,#fde68a,#ea580c,#1c1917)" },
-  { aspect: "16 / 9", gradient: "linear-gradient(135deg,#99f6e4,#155e75,#0f172a)" },
-  { aspect: "9 / 16", gradient: "linear-gradient(135deg,#fdba74,#e11d48,#312e81)" },
-  { aspect: "3 / 4", gradient: "linear-gradient(135deg,#7dd3fc,#4f46e5,#020617)" },
-  { aspect: "1 / 1", gradient: "linear-gradient(135deg,#e879f9,#6b21a8,#000)" },
+export const DIFFERENTIATORS = [
+  { title: "Try 3 versions side by side", body: "Generate three takes of a scene and pick the keeper." },
+  { title: "Undo to any approved cut", body: "Every approval is a checkpoint you can roll back to." },
+  { title: "Your footage stays private", body: "Each project is its own private studio computer." },
+  { title: "Never pay twice for a render", body: "Reuses are cached, so re-cuts don't recharge you." },
+];
+
+export interface ModelGroup {
+  kind: string;
+  models: { name: string; price: string }[];
+}
+
+export const MODEL_GROUPS: ModelGroup[] = [
+  {
+    kind: "Image",
+    models: [
+      { name: "Nano Banana 3", price: "$0.02" },
+      { name: "Muse Image 2", price: "$0.01" },
+      { name: "FLUX-3.1", price: "$0.02" },
+    ],
+  },
+  {
+    kind: "Video",
+    models: [
+      { name: "HappyWan", price: "$0.08/s" },
+      { name: "Muse Video 3", price: "$0.08/s" },
+      { name: "MAGI-2", price: "$0.10/s" },
+    ],
+  },
+];
+
+export interface CommunityFrame {
+  handle: string;
+  aspect: string;
+  gradient: string;
+}
+
+export const COMMUNITY_FRAMES: CommunityFrame[] = [
+  { handle: "@mika.cuts", aspect: "3 / 4", gradient: "linear-gradient(135deg,#fdba74,#e11d48,#312e81)" },
+  { handle: "@studio.nine", aspect: "16 / 9", gradient: "linear-gradient(135deg,#7dd3fc,#4f46e5,#020617)" },
+  { handle: "@adlab", aspect: "1 / 1", gradient: "linear-gradient(135deg,#e879f9,#6b21a8,#000)" },
+  { handle: "@lumen.frames", aspect: "3 / 4", gradient: "linear-gradient(135deg,#fde68a,#ea580c,#1c1917)" },
+  { handle: "@nova.reels", aspect: "4 / 3", gradient: "linear-gradient(135deg,#99f6e4,#155e75,#0f172a)" },
+  { handle: "@parallax.studio", aspect: "1 / 1", gradient: "linear-gradient(135deg,#fbcfe8,#be185d,#3b0764)" },
+];
+
+export const FAQS = [
+  { question: "Who owns my videos?", answer: "You do. Full commercial rights, no royalties." },
+  { question: "Is my footage private?", answer: "Yes — each project is its own private studio computer." },
+  {
+    question: "Which models are supported?",
+    answer: "Nano Banana 3, Muse Image 2, FLUX-3.1 for images; HappyWan, Muse Video 3, MAGI-2 for video.",
+  },
+  { question: "What does a video cost?", answer: "$1 makes roughly 2–3 minutes of finished video." },
+  { question: "Can I use it commercially?", answer: "Yes, with full ownership of every export." },
 ];

@@ -1,28 +1,26 @@
 import { COMMUNITY_FRAMES } from "./data";
 import SectionHeading from "./SectionHeading";
 
-export default function Community({ onStartCreating }: { onStartCreating: () => void }) {
+export default function Community() {
   return (
     <section id="community" className="landing-section">
-      <SectionHeading title="Made in SceneLab" lede="Sample frames. Your shared videos will appear here." />
+      <SectionHeading
+        label="06 / Community"
+        title="Made in SceneLab."
+        lede="From the community. Videos shared by creators in SceneLab."
+      />
       <div className="community-grid">
-        {COMMUNITY_FRAMES.map((frame, index) => (
-          <div
-            className="community-frame"
-            key={index}
-            style={{ aspectRatio: frame.aspect, background: frame.gradient }}
-          >
-            <div className="shine" />
-          </div>
+        {COMMUNITY_FRAMES.map((frame) => (
+          <figure className="community-item" key={frame.handle}>
+            <div
+              className="community-frame"
+              style={{ aspectRatio: frame.aspect, background: frame.gradient }}
+            >
+              <div className="shine" />
+            </div>
+            <figcaption className="mono community-handle">{frame.handle}</figcaption>
+          </figure>
         ))}
-      </div>
-      <div className="cta-band">
-        <h2>Your studio is ready.</h2>
-        <div className="cta-action">
-          <button type="button" className="cta-gradient" onClick={onStartCreating}>
-            Start creating
-          </button>
-        </div>
       </div>
     </section>
   );
