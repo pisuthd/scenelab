@@ -183,6 +183,18 @@ function projectFrom(row: ProjectRow): Project {
   };
 }
 
+function jsonArray<T>(value: unknown, fallback: T[] = []): T[] {
+  let parsed: unknown = value;
+  for (let attempt = 0; attempt < 2 && typeof parsed === "string"; attempt += 1) {
+    try {
+      parsed = JSON.parse(parsed);
+    } catch {
+      return fallback;
+    }
+  }
+  return Array.isArray(parsed) ? (parsed as T[]) : fallback;
+}
+
 function sceneFrom(row: SceneRow): Scene {
   return {
     id: row.id,
@@ -191,7 +203,7 @@ function sceneFrom(row: SceneRow): Scene {
     title: row.title,
     description: text(row.description),
     location: text(row.location),
-    cast: JSON.parse(row.cast) as string[],
+    cast: jsonArray<string>(row.cast),
     duration: row.duration,
     ratio: row.ratio,
     prompt: row.prompt,
@@ -223,7 +235,7 @@ function elementFrom(row: ElementRow): Element {
     name: row.name,
     look: text(row.look),
     voice: text(row.voice),
-    refs: JSON.parse(row.refs) as string[],
+    refs: jsonArray<string>(row.refs),
     token: row.token,
   };
 }
@@ -232,7 +244,7 @@ function cutFrom(row: CutRow): Cut {
   return {
     id: row.id,
     projectId: row.project_id,
-    entries: JSON.parse(row.entries) as Cut["entries"],
+    entries: jsonArray<Cut["entries"][number]>(row.entries),
     music: text(row.music),
     status: row.status as Cut["status"],
     output: text(row.output),
@@ -421,7 +433,7 @@ export class SqliteSceneRepository implements SceneRepository {
         input.description ?? null,
         input.location ?? null,
         JSON.stringify(input.cast ?? []),
-        input.duration ?? 5,
+        input.duration ?? 4,
         input.ratio ?? "16:9",
         input.prompt ?? "",
         count.n,
@@ -445,13 +457,25 @@ export class SqliteSceneRepository implements SceneRepository {
   patchScene(id: string, patch: Partial<Scene>): Scene {
     const existing = this.db.prepare("SELECT * FROM scenes WHERE id = ?").get(id) as SceneRow | undefined;
     if (!existing) throw new Error(`not found: ${id}`);
-    const next = { ...existing, ...patch };
+    const cast = Array.isArray(patch.cast) ? patch.cast.map(String) : jsonArray<string>(existing.cast);
+    const row: SceneRow = {
+      ...existing,
+      title: patch.title ?? existing.title,
+      description: patch.description !== undefined ? patch.description : existing.description,
+      location: patch.location !== undefined ? patch.location : existing.location,
+      cast: JSON.stringify(cast),
+      duration: patch.duration ?? existing.duration,
+      ratio: patch.ratio ?? existing.ratio,
+      prompt: patch.prompt ?? existing.prompt,
+      prompt_status: (patch.promptStatus as SceneRow["prompt_status"] | undefined) ?? existing.prompt_status,
+      order: patch.order ?? existing.order,
+    };
     this.db
       .prepare(
         `UPDATE scenes SET title = ?, description = ?, location = ?, cast = ?, duration = ?, ratio = ?, prompt = ?, prompt_status = ?, "order" = ? WHERE id = ?`,
       )
-      .run(next.title, next.description ?? null, next.location ?? null, JSON.stringify(next.cast), next.duration, next.ratio, next.prompt, next.prompt_status, next.order, id);
-    return sceneFrom({ ...next, id } as SceneRow);
+      .run(row.title, row.description ?? null, row.location ?? null, row.cast, row.duration, row.ratio, row.prompt, row.prompt_status, row.order, id);
+    return sceneFrom({ ...row, id });
   }
 
   deleteScene(id: string): void {
@@ -493,11 +517,20 @@ export class SqliteSceneRepository implements SceneRepository {
   patchElement(id: string, patch: Partial<Element>): Element {
     const existing = this.db.prepare("SELECT * FROM elements WHERE id = ?").get(id) as ElementRow | undefined;
     if (!existing) throw new Error(`not found: ${id}`);
-    const next = { ...existing, ...patch };
+    const refs = Array.isArray(patch.refs) ? patch.refs.map(String) : jsonArray<string>(existing.refs);
+    const row: ElementRow = {
+      ...existing,
+      type: patch.type ?? existing.type,
+      name: patch.name ?? existing.name,
+      look: patch.look !== undefined ? patch.look : existing.look,
+      voice: patch.voice !== undefined ? patch.voice : existing.voice,
+      refs: JSON.stringify(refs),
+      token: patch.token ?? existing.token,
+    };
     this.db
       .prepare("UPDATE elements SET type = ?, name = ?, look = ?, voice = ?, refs = ?, token = ? WHERE id = ?")
-      .run(next.type, next.name, next.look ?? null, next.voice ?? null, JSON.stringify(next.refs), next.token, id);
-    return elementFrom({ ...next, id } as ElementRow);
+      .run(row.type, row.name, row.look ?? null, row.voice ?? null, row.refs, row.token, id);
+    return elementFrom({ ...row, id });
   }
 
   deleteElement(id: string): void {
@@ -542,13 +575,26 @@ export class SqliteSceneRepository implements SceneRepository {
   patchTake(id: string, patch: Partial<Take>): Take {
     const existing = this.db.prepare("SELECT * FROM takes WHERE id = ?").get(id) as TakeRow | undefined;
     if (!existing) throw new Error(`not found: ${id}`);
-    const next = { ...existing, ...patch };
+    const row: TakeRow = {
+      ...existing,
+      take_no: patch.takeNo ?? existing.take_no,
+      status: patch.status ?? existing.status,
+      job_id: patch.jobId ?? existing.job_id,
+      video_url: patch.videoUrl ?? existing.video_url,
+      video_path: patch.videoPath ?? existing.video_path,
+      error: patch.error !== undefined ? patch.error : existing.error,
+      selected: (patch.selected ?? Boolean(existing.selected)) ? 1 : 0,
+    };
     this.db
       .prepare(
         "UPDATE takes SET take_no = ?, status = ?, job_id = ?, video_url = ?, video_path = ?, error = ?, selected = ? WHERE id = ?",
       )
-      .run(next.take_no, next.status, next.job_id ?? null, next.video_url ?? null, next.video_path ?? null, next.error ?? null, next.selected ? 1 : 0, id);
-    return takeFrom({ ...next, id } as TakeRow);
+      .run(row.take_no, row.status, row.job_id ?? null, row.video_url ?? null, row.video_path ?? null, row.error ?? null, row.selected, id);
+    return takeFrom({ ...row, id });
+  }
+
+  deleteTake(id: string): void {
+    this.db.prepare("DELETE FROM takes WHERE id = ?").run(id);
   }
 
   selectTake(sceneId: string, takeId: string): Take {
@@ -586,11 +632,18 @@ export class SqliteSceneRepository implements SceneRepository {
   patchCut(id: string, patch: Partial<Cut>): Cut {
     const existing = this.db.prepare("SELECT * FROM cuts WHERE id = ?").get(id) as CutRow | undefined;
     if (!existing) throw new Error(`not found: ${id}`);
-    const next = { ...existing, ...patch };
+    const entries = Array.isArray(patch.entries) ? patch.entries : jsonArray<Cut["entries"][number]>(existing.entries);
+    const row: CutRow = {
+      ...existing,
+      entries: JSON.stringify(entries),
+      music: patch.music !== undefined ? patch.music : existing.music,
+      status: patch.status ?? existing.status,
+      output: patch.output !== undefined ? patch.output : existing.output,
+    };
     this.db
       .prepare("UPDATE cuts SET entries = ?, music = ?, status = ?, output = ? WHERE id = ?")
-      .run(JSON.stringify(next.entries), next.music ?? null, next.status, next.output ?? null, id);
-    return cutFrom({ ...next, id } as CutRow);
+      .run(row.entries, row.music ?? null, row.status, row.output ?? null, id);
+    return cutFrom({ ...row, id });
   }
 
   /** Replace all studio rows with a JSON document (used by the migration script). */

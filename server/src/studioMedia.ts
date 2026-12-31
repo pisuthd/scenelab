@@ -7,7 +7,7 @@ import { charge, findUser, refund } from "./auth.js";
 import { HttpError } from "./errors.js";
 import { ownedProject, ownedScene, ownedTake, store } from "./studio.js";
 
-const PRICES = { elementRef: 10, take: 100, render: 0 } as const;
+const PRICES = { elementImage: 1, videoPerSecond: 8, render: 0 } as const;
 
 function requireCredit(userId: string, cents: number, reason: string): void {
   const user = findUser(userId);
@@ -142,7 +142,7 @@ studioMediaRouter.post(
     if (!element) throw new HttpError(404, "no element");
     const prompt = String(req.body?.prompt ?? element.look ?? "").trim();
     if (!prompt) throw new HttpError(400, "missing prompt");
-    requireCredit(project.userId, PRICES.elementRef, "element reference");
+    requireCredit(project.userId, PRICES.elementImage, "element reference");
 
     const endpoint = await endpointFor(project);
     await syncContext(endpoint, project);
@@ -166,12 +166,15 @@ studioMediaRouter.post(
     const project = ownedProject(req, scene.projectId);
 
     const elements = store.listElements(project.id);
-    requireCredit(project.userId, PRICES.take, "take");
-    const built = buildScenePrompt(scene, elements, project.style);
-    const endpoint = await endpointFor(project);
-    await syncContext(endpoint, project);
-    store.patchTake(take.id, { status: "running" });
+    const cents = PRICES.videoPerSecond * Math.max(1, scene.duration);
+    let started = false;
     try {
+      requireCredit(project.userId, cents, "take");
+      started = true;
+      const built = buildScenePrompt(scene, elements, project.style);
+      const endpoint = await endpointFor(project);
+      await syncContext(endpoint, project);
+      store.patchTake(take.id, { status: "running" });
       const result = await postJson(endpoint, "/studio/take", {
         sceneId: scene.id,
         takeId: take.id,
@@ -188,12 +191,16 @@ studioMediaRouter.post(
         videoUrl: result.url ? `${endpoint}${String(result.url)}` : undefined,
       });
     } catch (error) {
-      store.patchTake(take.id, {
-        status: "failed",
-        error: error instanceof Error ? error.message : String(error),
-      });
-      const user = findUser(project.userId);
-      if (user) refund(user.id, PRICES.take, "take failed");
+      if (started) {
+        store.patchTake(take.id, {
+          status: "failed",
+          error: error instanceof Error ? error.message : String(error),
+        });
+        const user = findUser(project.userId);
+        if (user) refund(user.id, cents, "take failed");
+      } else {
+        store.deleteTake(take.id);
+      }
       throw error;
     }
   }),

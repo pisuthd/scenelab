@@ -151,7 +151,7 @@ export async function createTake(input: {
     jobId: result.jobId,
     path: relative,
     url: `/files/${relative}`,
-    duration: request.duration ?? 5,
+    duration: request.duration ?? 4,
     ratio: request.ratio ?? "16:9",
     resolution: request.resolution ?? "720p",
   };

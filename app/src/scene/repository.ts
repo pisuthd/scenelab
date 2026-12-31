@@ -58,6 +58,7 @@ export interface SceneRepository {
   listTakes(sceneId: string): Take[];
   getTake(id: string): Take | undefined;
   patchTake(id: string, patch: Partial<Take>): Take;
+  deleteTake(id: string): void;
   selectTake(sceneId: string, takeId: string): Take;
 
   buildCut(projectId: string): Cut;

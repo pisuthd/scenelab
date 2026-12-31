@@ -117,7 +117,7 @@ docs/          demo script (to write)
 - **Templates as virtax points** — a prepared sandbox (skills baked in) is captured once; projects
   fork it instead of building a fresh environment.
 - **Prompt → take → cut pipeline** — cast tokens (`{{token.look}}`, `@ImageN`), prompt approval,
-  cheapest Muse defaults (5 s, 720p), keeper selection, ffmpeg concat.
+  cheapest Muse defaults (4 s, 720p), keeper selection, ffmpeg concat.
 - **Gallery-first UI** (`client/`): templates, elements/refs, scene prompts/cast, takes, render,
   chat over SSE, and a live Sandbox panel (phase, machine, virtax overview, suspend/resume).
 - **Everything as code**: CDK + numbered, idempotent scripts; no console steps.
@@ -284,7 +284,7 @@ manifests; a project created from a template gets its defaults and scaffold.
 - `computer/sandbox/src/media.ts` — Muse Image 2.0 (`/v1/images/generations|edits`, key
   `PROVIDER_API_KEY`) and Muse Video 2 (`/v1/videos`, key `MODEL_API_KEY`; submit → poll →
   `/content`), workspace saves, ffmpeg concat. Defaults are the cheapest inference settings:
-  `duration: 5`, `resolution: 720p`, sequential jobs.
+  `duration: 4`, `resolution: 720p`, sequential jobs.
 - Sandbox HTTP: `/studio/context`, `/studio/element-ref`, `/studio/take`, `/studio/render`,
   `/files/*`, `/skills`.
 - `server/src/studioMedia.ts` — syncs project context, triggers generation, persists
@@ -327,7 +327,8 @@ resume → `running`.
 - GHCR pull token: `SCENELAB_GHCR_TOKEN` or `cluster/ghcr-token.txt` (gitignored).
 - **Sign-in / email:** `RESEND_API_KEY` + `EMAIL_FROM` (a verified Resend sender). Without a key the
   6-digit code is logged instead of emailed. Sessions use an httpOnly cookie; new users start with
-  **$1 credit** (`users.credit_cents = 100`), shown in the UI and charged for element refs/takes.
+  **$1 credit** (`users.credit_cents = 100`), shown in the UI and charged at provider rates:
+  **$0.01 per image** and **$0.08 per video second** (a 4 s take = $0.32).
 - **Database:** SQLite at `SCENELAB_DB` (default `server/data/scenelab.db`); the legacy JSON document
   remains only as an app test fixture.
 - The server holds the virtax API key and provider keys; the browser only talks to the server.

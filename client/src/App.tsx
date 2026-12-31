@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import Landing from "./Landing";
+import MentionTextarea from "./MentionTextarea";
 import { Brand } from "./Logo";
 import { api, assetUrl, type Cut, type Element, type Overview, type Project, type SandboxRow, type Scene, type SessionUser, type Story, type Take, type Template } from "./api";
 
@@ -8,6 +9,10 @@ interface ChatMessage {
   role: "user" | "assistant";
   text: string;
 }
+
+const IMAGE_CENTS = 1;
+const VIDEO_CENTS_PER_SECOND = 8;
+const cost = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -335,7 +340,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
             onSelect={setSelectedScene}
             onAdd={(storyId, title) =>
               void run("scene", async () => {
-                await api.addScene(projectId, { storyId, title, duration: 5, ratio: project?.aspectRatio ?? "16:9" });
+                await api.addScene(projectId, { storyId, title, duration: 4, ratio: project?.aspectRatio ?? "16:9" });
               })
             }
             onAddStory={(title) =>
@@ -353,7 +358,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
                   title: "Opening",
                   description: "Set the scene and introduce the cast.",
                   cast,
-                  duration: 5,
+                  duration: 4,
                   ratio: project?.aspectRatio ?? "16:9",
                   prompt: cast.length
                     ? `{{${elements[0].token}.look}} in the opening shot, slow dolly-in, cinematic.`
@@ -364,7 +369,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
                   title: "Closing",
                   description: "Resolve the moment and end on a strong image.",
                   cast,
-                  duration: 5,
+                  duration: 4,
                   ratio: project?.aspectRatio ?? "16:9",
                   prompt: cast.length
                     ? `{{${elements[0].token}.look}} in the closing shot, static wide, cinematic.`
@@ -519,7 +524,7 @@ function Elements({
             <span className="chip">{element.type}</span>
             <span className="spacer" />
             <button disabled={busy === `ref-${element.id}`} onClick={() => onGenerate(element.id)}>
-              {busy === `ref-${element.id}` ? "Generating…" : element.refs.length ? "Regenerate ref" : "Generate ref"}
+              {busy === `ref-${element.id}` ? "Generating…" : `${element.refs.length ? "Regenerate ref" : "Generate ref"} · ${cost(IMAGE_CENTS)}`}
             </button>
           </div>
           <div className="thumbs">
@@ -661,11 +666,20 @@ function SceneCard({
         {scene.title}{" "}
         <span className={`chip ${scene.promptStatus}`}>{scene.promptStatus === "approved" ? "approved" : "draft"}</span>
       </h2>
-      <textarea
+      <MentionTextarea
         value={scene.prompt}
-        onChange={(event) => onPatch({ prompt: event.target.value })}
+        onChange={(prompt) => onPatch({ prompt })}
+        elements={elements}
+        projectId={scene.projectId}
+        placeholder="prompt with {{token.look}} tokens — type @ to reference"
         rows={3}
-        placeholder="prompt with {{token.look}} tokens"
+        onInsert={(element, prompt) => {
+          if (scene.cast.includes(element.id)) {
+            void onPatch({ prompt });
+            return;
+          }
+          void onPatch({ prompt, cast: [...scene.cast, element.id] });
+        }}
       />
       <div className="row">
         <label className="muted">
@@ -686,7 +700,9 @@ function SceneCard({
           {scene.promptStatus === "approved" ? "Unapprove" : "Approve prompt"}
         </button>
         <button onClick={onGenerate} disabled={scene.promptStatus !== "approved" || busy === `take-${scene.id}`}>
-          {busy === `take-${scene.id}` ? "Generating take…" : "Generate take"}
+          {busy === `take-${scene.id}`
+            ? "Generating take…"
+            : `Generate take · ~${cost(VIDEO_CENTS_PER_SECOND * Math.max(1, scene.duration))}`}
         </button>
       </div>
       <div className="cast">

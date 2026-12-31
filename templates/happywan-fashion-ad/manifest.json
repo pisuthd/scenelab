@@ -11,7 +11,7 @@
     "prompt-writing",
     "storyboard-timing"
   ],
-  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 5 },
+  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 4 },
   "scaffold": {
     "stories": [{ "title": "Brand film", "summary": "" }],
     "scenes": [],

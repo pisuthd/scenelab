@@ -178,7 +178,7 @@ export async function submitVideo(request: VideoRequest, deps: MediaDeps = {}): 
       model: videoModel(),
       prompt: request.prompt,
       reference_images: referenceImages.slice(0, 20),
-      duration: clampDuration(request.duration ?? 5),
+      duration: clampDuration(request.duration ?? 4),
       ratio: request.ratio ?? "16:9",
       resolution: request.resolution ?? "720p",
     }),

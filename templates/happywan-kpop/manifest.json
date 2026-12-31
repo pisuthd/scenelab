@@ -3,7 +3,7 @@
   "name": "HappyWan K-Pop Choreographer",
   "description": "Upload music and dancer references to design synchronized K-Pop routines, formations and dance videos.",
   "skills": ["HappyWan K-Pop Choreographer"],
-  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 5 },
+  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 4 },
   "scaffold": {
     "stories": [{ "title": "Performance", "summary": "" }],
     "scenes": [],

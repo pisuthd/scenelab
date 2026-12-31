@@ -157,7 +157,7 @@ export class StudioStore implements SceneRepository {
       description: input.description,
       location: input.location,
       cast: input.cast ?? [],
-      duration: input.duration ?? 5,
+      duration: input.duration ?? 4,
       ratio: input.ratio ?? "16:9",
       prompt: input.prompt ?? "",
       promptStatus: "draft",
@@ -255,6 +255,11 @@ export class StudioStore implements SceneRepository {
     const take = updateById(this.doc.takes, id, patch);
     this.save();
     return take;
+  }
+
+  deleteTake(id: string): void {
+    this.doc.takes = this.doc.takes.filter((take) => take.id !== id);
+    this.save();
   }
 
   selectTake(sceneId: string, takeId: string): Take {
