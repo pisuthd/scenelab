@@ -52,11 +52,6 @@ async function ensureNetwork(): Promise<string | undefined> {
 }
 
 async function configure(endpoint: string, userId: string): Promise<void> {
-  const secrets: Record<string, string> = {};
-  for (const name of ["PROVIDER_API_KEY", "PROVIDER_BASE_URL", "PROVIDER_MODEL", "ELEVENLABS_API_KEY", "META_API_KEY", "MODEL_API_KEY"]) {
-    const value = process.env[name];
-    if (value) secrets[name] = value;
-  }
   const response = await fetch(`${endpoint}/configure`, {
     method: "POST",
     headers: { "content-type": "application/json" },
@@ -65,7 +60,6 @@ async function configure(endpoint: string, userId: string): Promise<void> {
       name: `agent-${userId}`,
       apiUrl: process.env.PROVIDER_BASE_URL,
       model: process.env.PROVIDER_MODEL,
-      secrets,
     }),
   });
   if (!response.ok) {
@@ -145,18 +139,30 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
   const network = await ensureNetwork();
   const templateId = await ensureTemplate(image);
   const clone = await p.copyDisk(config, templateId, `sandbox-${safe}-boot`);
+  const env: Record<string, string> = {
+    PORT: "8080",
+    WORKSPACE_DIR: "/srv/computer/workspace",
+    AGENT_USER_ID: userId,
+    AGENT_NAME: `agent-${safe}`,
+  };
+  if (process.env.PROVIDER_BASE_URL) env.PROVIDER_BASE_URL = process.env.PROVIDER_BASE_URL;
+  if (process.env.PROVIDER_MODEL) env.PROVIDER_MODEL = process.env.PROVIDER_MODEL;
+  const secretEnv: Record<string, string> = {};
+  const store = process.env.SCENELAB_SECRET_STORE;
+  if (store) {
+    const available = await p.listSecrets(config, store);
+    for (const name of ["MODEL_API_KEY", "PROVIDER_API_KEY", "ELEVENLABS_API_KEY", "META_API_KEY"]) {
+      if (available.includes(name)) secretEnv[name] = `${store}/${name}`;
+    }
+  }
   const machine = await p.createMachine(config, {
     name: `sandbox-${safe}`,
     fromDisk: clone.id,
     cpus: 1,
     memory: MiB(512),
     network,
-    env: {
-      PORT: "8080",
-      WORKSPACE_DIR: "/srv/computer/workspace",
-      AGENT_USER_ID: userId,
-      AGENT_NAME: `agent-${safe}`,
-    },
+    env,
+    secretEnv,
   });
 
   const port = await p.allocatePort(

@@ -1,6 +1,6 @@
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { connect, GiB, type Client } from "virtax";
+import { connect, GiB, type Client, type SecretRef } from "virtax";
 import { AppConfig } from "./config.js";
 import { parseClusterToml } from "./cluster.js";
 
@@ -86,6 +86,8 @@ export interface CreateMachineOptions {
   command?: string[];
   args?: string[];
   env?: Record<string, string>;
+  /** Env vars whose values come from a secret store, as `STORE/NAME`. */
+  secretEnv?: Record<string, string>;
   credentials?: { username: string; password: string };
   disks?: Array<{ name: string; disk: string; mountAt?: string }>;
 }
@@ -101,6 +103,12 @@ export const createMachine = (config: AppConfig, options: CreateMachineOptions) 
         client.machine.device.block({ name: disk.name, disk: asRef(disk.disk), mountAt: disk.mountAt }),
       );
     }
+    const env: Record<string, string | SecretRef> = { ...options.env };
+    for (const [name, reference] of Object.entries(options.secretEnv ?? {})) {
+      const [store, secret] = reference.split("/");
+      if (!store || !secret) throw new Error(`bad secret reference ${reference} for ${name}`);
+      env[name] = client.secret.ref(asRef(store), secret);
+    }
     const machine = await client.machine.create({
       name: options.name,
       cpus: options.cpus ?? 1,
@@ -110,11 +118,23 @@ export const createMachine = (config: AppConfig, options: CreateMachineOptions) 
         : await client.image.oci(options.image ?? "", options.credentials ? { credentials: options.credentials } : {}),
       command: options.command,
       args: options.args,
-      env: options.env,
+      env,
       devices,
     });
     return client.machine.until(machine, "running");
   });
+
+export const createSecretStore = (config: AppConfig, name: string, secrets: Record<string, string>) =>
+  withClient(config, (client) => client.secret.createStore({ name, secrets }));
+
+export const listSecretStores = (config: AppConfig): Promise<Array<{ id: string; name: string }>> =>
+  withClient(config, async (client) => (await client.secret.listStores()).map((store) => ({ id: store.id, name: store.name ?? "" })));
+
+export const setSecret = (config: AppConfig, store: string, name: string, value: string) =>
+  withClient(config, (client) => client.secret.set(asRef(store), name, value));
+
+export const listSecrets = (config: AppConfig, store: string): Promise<string[]> =>
+  withClient(config, async (client) => (await client.secret.list(asRef(store))).map((secret) => secret.name));
 
 export const getMachine = (config: AppConfig, machine: string) =>
   withClient(config, (client) => client.machine.get(asRef(machine)));

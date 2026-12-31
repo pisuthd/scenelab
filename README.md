@@ -186,9 +186,14 @@ starting the server after a redeploy:
 3. **Fetch the new `cluster.toml`:** `cluster:2` downloads it from the new pool bucket — delete a
    stale local copy first.
 4. **Server env** (never committed): `SCENELAB_SANDBOX_IMAGE`, `SCENELAB_INGRESS_PUBLIC_IP` (or
-   rely on `cluster.toml`), `SCENELAB_GHCR_TOKEN` / `cluster/ghcr-token.txt`, `PROVIDER_BASE_URL`,
-   `PROVIDER_MODEL`, `PROVIDER_API_KEY`, `MODEL_API_KEY`, `ELEVENLABS_API_KEY`; optional
+   rely on `cluster.toml`), `SCENELAB_GHCR_TOKEN` / `cluster/ghcr-token.txt`,
+   `SCENELAB_SECRET_STORE` (see step 4b), `PROVIDER_BASE_URL`, `PROVIDER_MODEL`; optional
    `SCENELAB_SERVER_DATA_DIR`, `HOST`, `PORT`.
+   4b. **Provider secrets:** put the provider keys in a virtax secret store once —
+   `npm run secrets:1 -w scripts` reads the local `.env` files and creates/updates the store
+   (`MODEL_API_KEY`, `PROVIDER_API_KEY`, `ELEVENLABS_API_KEY`). Point the server at it with
+   `SCENELAB_SECRET_STORE=<store-id>`; sandboxes get the values injected as env vars and the
+   server no longer holds them.
 5. **Clear stale sandbox state:** delete `server/data/sandbox-template.json` and
    `server/data/sandboxes.json` (disk/machine ids from the old cluster no longer exist). Keep
    `server/data/studio.json` to preserve projects.
@@ -319,11 +324,11 @@ resume → `running`.
 
 - `backend-cdk/.env`: `CDK_DEFAULT_REGION`, `SCENELAB_ADMIN_BLOCKS`, `SCENELAB_SSH_PUBLIC_KEY`,
   instance types, `SCENELAB_NESTED=true`.
-- Provider/ElevenLabs keys are **never committed**; set them in the environment before starting
-  the server (`PROVIDER_BASE_URL`, `PROVIDER_MODEL`, `PROVIDER_API_KEY`, `ELEVENLABS_API_KEY`,
-  and `MODEL_API_KEY` for Muse Video 2). In development they are read from the local `.env` files
-  at runtime; the server forwards them to the sandbox via `/configure` and never returns them to
-  the browser.
+- Provider/ElevenLabs keys are **never committed**. Store them once in a virtax secret store
+  (`npm run secrets:1 -w scripts`, values read from the local `.env` files) and set
+  `SCENELAB_SECRET_STORE=<store-id>`; sandbox machines receive them as environment variables at
+  start and the server never holds or forwards them. `PROVIDER_BASE_URL` / `PROVIDER_MODEL` stay
+  plain server env vars.
 - GHCR pull token: `SCENELAB_GHCR_TOKEN` or `cluster/ghcr-token.txt` (gitignored).
 - **Sign-in / email:** `RESEND_API_KEY` + `EMAIL_FROM` (a verified Resend sender). Without a key the
   6-digit code is logged instead of emailed. Sessions use an httpOnly cookie; new users start with

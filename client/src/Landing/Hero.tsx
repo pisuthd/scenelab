@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { ChevronDown, Menu, X } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Brand } from "../Logo";
 import type { SessionUser } from "../api";
@@ -24,6 +25,54 @@ export default function Hero({
   onLogin: (user: SessionUser) => void;
 }) {
   const [openChip, setOpenChip] = useState<number | null>(null);
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const closeMenu = () => setMenuOpen(false);
+
+  useEffect(() => {
+    if (!moreOpen) return;
+    const close = (event: Event) => {
+      if ((event.target as HTMLElement | null)?.closest(".more-wrap")) return;
+      setMoreOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMoreOpen(false);
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [moreOpen]);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const close = (event: Event) => {
+      const target = event.target as HTMLElement | null;
+      if (target?.closest(".nav-burger, .nav-mobile")) return;
+      setMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuOpen(false);
+    };
+    document.addEventListener("click", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("click", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuOpen]);
+
+  useEffect(() => {
+    const media = window.matchMedia("(min-width: 901px)");
+    const onChange = (event: MediaQueryListEvent) => {
+      if (event.matches) setMenuOpen(false);
+    };
+    media.addEventListener("change", onChange);
+    return () => media.removeEventListener("change", onChange);
+  }, []);
   const rowA = [...POSTERS, ...POSTERS];
   const rowB = [...POSTERS.slice().reverse(), ...POSTERS.slice().reverse()];
 
@@ -86,10 +135,47 @@ export default function Hero({
           </a>
         </nav>
         <div className="nav-right">
-          <a className="github-btn" href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer">
-            GitHub
-          </a>
+          <button
+            type="button"
+            className="nav-burger"
+            aria-label={menuOpen ? "Close menu" : "Open menu"}
+            aria-expanded={menuOpen}
+            onClick={() => setMenuOpen((open) => !open)}
+          >
+            {menuOpen ? <X size={22} /> : <Menu size={22} />}
+          </button>
+          <div className="more-wrap">
+            <button type="button" className="navlink more-btn" aria-expanded={moreOpen} onClick={() => setMoreOpen((open) => !open)}>
+              More <ChevronDown size={14} className="chevron" />
+            </button>
+            {moreOpen ? (
+              <div className="more-menu" onMouseDown={(event) => event.preventDefault()}>
+                <a href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer">
+                  GitHub
+                </a>
+              </div>
+            ) : null}
+          </div>
         </div>
+        {menuOpen ? (
+          <div className="nav-mobile">
+            <a className="navlink" href="#community" onClick={closeMenu}>
+              Showcase
+            </a>
+            <a className="navlink" href="#how-it-works" onClick={closeMenu}>
+              How it works
+            </a>
+            <a className="navlink" href="#templates" onClick={closeMenu}>
+              Templates
+            </a>
+            <a className="navlink" href="#models" onClick={closeMenu}>
+              Models
+            </a>
+            <a className="navlink" href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer">
+              GitHub
+            </a>
+          </div>
+        ) : null}
       </header>
 
       <main className="landing-main">
