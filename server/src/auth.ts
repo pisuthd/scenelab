@@ -169,7 +169,7 @@ authRouter.post("/sign-up", (req: Request, res: Response) => {
   try {
     const user = createPasswordUser(email, password);
     startSession(res, user);
-    return res.json({ ok: true, user: { id: user.id, email: user.email, creditCents: user.credit_cents } });
+    return res.json({ ok: true, user: { id: user.id, email: user.email, name: user.name, creditCents: user.credit_cents } });
   } catch {
     return res.status(409).json({ error: "this email already has an account" });
   }
@@ -183,7 +183,7 @@ authRouter.post("/sign-in", (req: Request, res: Response) => {
     return res.status(401).json({ error: "invalid email or password" });
   }
   startSession(res, user);
-  return res.json({ ok: true, user: { id: user.id, email: user.email, creditCents: user.credit_cents } });
+  return res.json({ ok: true, user: { id: user.id, email: user.email, name: user.name, creditCents: user.credit_cents } });
 });
 
 authRouter.post("/logout", (req: Request, res: Response) => {
@@ -197,4 +197,13 @@ authRouter.get("/me", (req: Request, res: Response) => {
   const user = currentUser(req);
   if (!user) return res.status(401).json({ error: "not signed in" });
   return res.json({ id: user.id, email: user.email, name: user.name, creditCents: user.credit_cents });
+});
+
+authRouter.patch("/me", (req: Request, res: Response) => {
+  const user = currentUser(req);
+  if (!user) return res.status(401).json({ error: "not signed in" });
+  const name = String(req.body?.name ?? "").trim();
+  if (name.length < 1 || name.length > 60) return res.status(400).json({ error: "name must be 1-60 characters" });
+  db.prepare("UPDATE users SET name = ? WHERE id = ?").run(name, user.id);
+  return res.json({ id: user.id, email: user.email, name, creditCents: user.credit_cents });
 });

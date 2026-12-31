@@ -167,6 +167,8 @@ export const api = {
     request<SandboxRow>(`/sandboxes/${encodeURIComponent(userId)}/resume`, { method: "POST" }),
   overview: () => request<Overview>("/overview"),
   authMe: () => request<SessionUser>("/auth/me"),
+  updateName: (name: string) =>
+    request<SessionUser>("/auth/me", { method: "PATCH", body: JSON.stringify({ name }) }),
   signIn: (email: string, password: string) =>
     request<AuthResponse>("/auth/sign-in", { method: "POST", body: JSON.stringify({ email, password }) }),
   signUp: (email: string, password: string) =>

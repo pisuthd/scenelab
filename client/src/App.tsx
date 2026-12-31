@@ -1,4 +1,5 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { ChevronDown, Layers, LayoutGrid, Search, Shapes, Trash2 } from "lucide-react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import Landing from "./Landing";
 import MentionTextarea from "./MentionTextarea";
@@ -13,6 +14,22 @@ interface ChatMessage {
 const IMAGE_CENTS = 1;
 const VIDEO_CENTS_PER_SECOND = 8;
 const cost = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+
+const STUDIO_GRADIENTS = [
+  "linear-gradient(135deg, #d946ef 0%, #7e22ce 50%, #312e81 100%)",
+  "linear-gradient(135deg, #fcd34d 0%, #f97316 50%, #be123c 100%)",
+  "linear-gradient(135deg, #67e8f9 0%, #2563eb 50%, #0f172a 100%)",
+  "linear-gradient(135deg, #f9a8d4 0%, #f43f5e 50%, #6b21a8 100%)",
+  "linear-gradient(135deg, #6ee7b7 0%, #0d9488 50%, #0f172a 100%)",
+];
+const studioGradient = (index: number) => STUDIO_GRADIENTS[index % STUDIO_GRADIENTS.length];
+
+function displayName(user: SessionUser): string {
+  const name = user.name?.trim();
+  if (name) return name;
+  const local = user.email.split("@")[0] || "creator";
+  return local.charAt(0).toUpperCase() + local.slice(1);
+}
 
 export default function App() {
   const [user, setUser] = useState<SessionUser | null>(null);
@@ -30,21 +47,19 @@ export default function App() {
   if (!user) return <Landing onLogin={setUser} />;
 
   const userId = user.id;
+  const onLogout = () => {
+    void api.logout().catch(() => undefined);
+    setUser(null);
+  };
+  const onSaveName = async (name: string) => {
+    setUser(await api.updateName(name));
+  };
   return (
     <Routes>
-      <Route
-        path="/"
-        element={
-          <Gallery
-            userId={userId}
-            user={user}
-            onLogout={() => {
-              void api.logout().catch(() => undefined);
-              setUser(null);
-            }}
-          />
-        }
-      />
+      <Route path="/" element={<ProjectsPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/templates" element={<TemplatesPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/elements" element={<ElementsPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/trash" element={<TrashPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/projects/:projectId" element={<CanvasRoute userId={userId} user={user} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -57,35 +72,121 @@ function CanvasRoute({ userId, user }: { userId: string; user: SessionUser }) {
   return <Canvas projectId={projectId} userId={userId} user={user} />;
 }
 
-function Gallery({ userId, user, onLogout }: { userId: string; user: SessionUser; onLogout: () => void }) {
-  const navigate = useNavigate();
-  const [templates, setTemplates] = useState<Template[]>([]);
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [name, setName] = useState("");
-  const [templateId, setTemplateId] = useState("");
+function StudioShell({
+  active,
+  user,
+  onLogout,
+  onSaveName,
+  children,
+}: {
+  active: "projects" | "templates" | "elements" | "trash";
+  user: SessionUser;
+  onLogout: () => void;
+  onSaveName: (name: string) => Promise<void>;
+  children: ReactNode;
+}) {
+  return (
+    <div className="studio-shell">
+      <aside className="studio-sidebar">
+        <div className="studio-brand">
+          <Brand />
+        </div>
+
+        <nav className="studio-nav">
+          <Link className={`studio-navlink ${active === "projects" ? "active" : ""}`} to="/">
+            <LayoutGrid size={18} />
+            Projects
+          </Link>
+          <Link className={`studio-navlink ${active === "templates" ? "active" : ""}`} to="/templates">
+            <Layers size={18} />
+            Templates
+          </Link>
+          <Link className={`studio-navlink ${active === "elements" ? "active" : ""}`} to="/elements">
+            <Shapes size={18} />
+            Elements
+          </Link>
+          <Link className={`studio-navlink ${active === "trash" ? "active" : ""}`} to="/trash">
+            <Trash2 size={18} />
+            Trash
+          </Link>
+        </nav>
+
+        <div className="studio-sidebar-foot">
+          <div className="studio-credit">
+            <p className="studio-credit-label">Credit</p>
+            <p className="studio-credit-value">${(user.creditCents / 100).toFixed(2)}</p>
+            <div className="studio-credit-bar">
+              <div
+                className="studio-credit-fill"
+                style={{ width: `${Math.max(4, Math.min(100, (user.creditCents / 2000) * 100))}%` }}
+              />
+            </div>
+          </div>
+          <AccountMenu user={user} onSaveName={onSaveName} onLogout={onLogout} />
+        </div>
+      </aside>
+
+      <main className="studio-main">{children}</main>
+    </div>
+  );
+}
+
+function AccountMenu({
+  user,
+  onSaveName,
+  onLogout,
+}: {
+  user: SessionUser;
+  onSaveName: (name: string) => Promise<void>;
+  onLogout: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-
-  const load = async () => {
-    const [tpl, prj] = await Promise.all([api.templates(), api.projects(userId)]);
-    setTemplates(tpl);
-    setProjects(prj);
-    if (tpl.length > 0 && !templateId) setTemplateId(tpl[0].id);
-  };
+  const wrapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    void load().catch((cause) => setError(String(cause)));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId]);
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) {
+        setOpen(false);
+        setEditing(false);
+      }
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        setEditing(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
-  const create = async (event: FormEvent) => {
-    event.preventDefault();
-    if (!name.trim() || !templateId) return;
+  const startEdit = () => {
+    setValue(user.name ?? "");
+    setError("");
+    setEditing(true);
+  };
+
+  const save = async () => {
+    const name = value.trim();
+    if (!name) {
+      setError("Name cannot be empty");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      const project = await api.createProject({ userId, name: name.trim(), templateId });
-      navigate(`/projects/${project.id}`);
+      await onSaveName(name);
+      setEditing(false);
+      setOpen(false);
     } catch (cause) {
       setError(String(cause));
     } finally {
@@ -94,18 +195,117 @@ function Gallery({ userId, user, onLogout }: { userId: string; user: SessionUser
   };
 
   return (
-    <div className="page">
-      <header className="topbar">
-        <Brand />
-        <span className="muted">{user.email}</span>
-        <span className="chip">${(user.creditCents / 100).toFixed(2)}</span>
-        <button onClick={onLogout}>Log out</button>
-      </header>
+    <div className="studio-account-wrap" ref={wrapRef}>
+      <button type="button" className="studio-account" aria-expanded={open} onClick={() => setOpen((open) => !open)}>
+        <span className="studio-avatar">{displayName(user).slice(0, 1)}</span>
+        <span className="studio-account-info">
+          <span className="studio-account-name">{displayName(user)}</span>
+          <span className="studio-account-sub">{user.email}</span>
+        </span>
+        <ChevronDown size={16} className={`studio-account-chevron ${open ? "open" : ""}`} />
+      </button>
 
-      <section className="card">
+      {open && (
+        <div className="studio-menu">
+          {editing ? (
+            <div className="studio-menu-edit">
+              <label>
+                Display name
+                <input
+                  autoFocus
+                  value={value}
+                  maxLength={60}
+                  onChange={(event) => setValue(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void save();
+                  }}
+                  placeholder="Your name"
+                />
+              </label>
+              {error && <p className="error small">{error}</p>}
+              <div className="studio-menu-actions">
+                <button type="button" className="studio-btn studio-btn-secondary" onClick={() => setEditing(false)}>
+                  Cancel
+                </button>
+                <button type="button" className="studio-btn studio-btn-gradient" disabled={busy} onClick={() => void save()}>
+                  {busy ? "Saving…" : "Save"}
+                </button>
+              </div>
+            </div>
+          ) : (
+            <>
+              <button type="button" className="studio-menu-item" onClick={startEdit}>
+                Edit display name
+              </button>
+              <button type="button" className="studio-menu-item" onClick={onLogout}>
+                Log out
+              </button>
+            </>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function CreateProjectModal({
+  userId,
+  templates,
+  initialTemplateId,
+  onClose,
+  onCreated,
+}: {
+  userId: string;
+  templates: Template[];
+  initialTemplateId: string;
+  onClose: () => void;
+  onCreated: (projectId: string) => void;
+}) {
+  const [name, setName] = useState("");
+  const [templateId, setTemplateId] = useState(initialTemplateId || templates[0]?.id || "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim() || !templateId) return;
+    setBusy(true);
+    setError("");
+    try {
+      const project = await api.createProject({ userId, name: name.trim(), templateId });
+      onCreated(project.id);
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="studio-modal-overlay"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="studio-modal" role="dialog" aria-modal="true" aria-label="New project">
         <h2>New project</h2>
-        <form className="row" onSubmit={create}>
-          <input id="project-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="project name" />
+        <p>Pick a template and name your studio.</p>
+        <form className="studio-form studio-form-stack" onSubmit={submit}>
+          <input
+            autoFocus
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder="project name"
+          />
           <select value={templateId} onChange={(event) => setTemplateId(event.target.value)}>
             {templates.map((template) => (
               <option key={template.id} value={template.id}>
@@ -113,58 +313,260 @@ function Gallery({ userId, user, onLogout }: { userId: string; user: SessionUser
               </option>
             ))}
           </select>
-          <button type="submit" disabled={busy || !templates.length}>
-            {busy ? "Creating…" : "Create"}
-          </button>
+          {error && <p className="error">{error}</p>}
+          <div className="studio-modal-actions">
+            <button type="button" className="studio-btn studio-btn-secondary" onClick={onClose}>
+              Cancel
+            </button>
+            <button type="submit" className="studio-btn studio-btn-gradient" disabled={busy || !templates.length}>
+              {busy ? "Creating…" : "Create"}
+            </button>
+          </div>
         </form>
-      {error && <p className="error">{error}</p>}
-      </section>
+      </div>
+    </div>
+  );
+}
 
-      <section>
-        <h2>Templates</h2>
-        <div className="grid">
-          {templates.map((template) => (
-            <div key={template.id} className="card template">
-              <h3>{template.name}</h3>
-              <p className="muted">{template.description}</p>
-              <p className="muted small">
-                {template.defaults.aspectRatio} · {template.defaults.resolution} · {template.defaults.duration}s
-              </p>
-              <div className="chips">
-                {template.skills.slice(0, 4).map((skill) => (
-                  <span key={skill} className="chip">
-                    {skill}
-                  </span>
-                ))}
-              </div>
-              <button
-                onClick={() => {
-                  setTemplateId(template.id);
-                  document.getElementById("project-name")?.focus();
-                }}
-              >
-                Use this template
-              </button>
-            </div>
-          ))}
+function ProjectsPage({
+  userId,
+  user,
+  onLogout,
+  onSaveName,
+}: {
+  userId: string;
+  user: SessionUser;
+  onLogout: () => void;
+  onSaveName: (name: string) => Promise<void>;
+}) {
+  const navigate = useNavigate();
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [error, setError] = useState("");
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    void Promise.all([api.templates(), api.projects(userId)])
+      .then(([tpl, prj]) => {
+        setTemplates(tpl);
+        setProjects(prj);
+      })
+      .catch((cause) => setError(String(cause)));
+  }, [userId]);
+
+  return (
+    <StudioShell active="projects" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+      <header className="studio-topbar">
+        <div className="studio-title">
+          <h1>Projects</h1>
+          <p>Your studios at a glance</p>
         </div>
-      </section>
+        <button type="button" className="studio-btn studio-btn-gradient" onClick={() => setCreating(true)}>
+          New project
+        </button>
+      </header>
 
-      <section>
-        <h2>Your projects</h2>
-        {projects.length === 0 && <p className="muted">None yet.</p>}
-        <div className="grid">
-          {projects.map((project) => (
-            <Link key={project.id} to={`/projects/${project.id}`} className="card link">
-              <h3>{project.name}</h3>
-              <p className="muted">
-                {project.templateId ?? "blank"} · {project.aspectRatio} {project.resolution}
-              </p>
+      {error && <p className="error">{error}</p>}
+
+      <section className="studio-section">
+        <div className="studio-section-head">
+          <h2>Your projects</h2>
+          <span className="studio-count">{projects.length} projects</span>
+        </div>
+        {projects.length === 0 && <p className="muted">None yet. Start from a template.</p>}
+        <div className="studio-projects">
+          {projects.map((project, index) => (
+            <Link key={project.id} to={`/projects/${project.id}`} className="studio-project">
+              <span className="studio-project-thumb" style={{ background: studioGradient(index) }} />
+              <div className="studio-project-body">
+                <h3>{project.name}</h3>
+                <p className="muted small">
+                  {project.templateId ?? "blank"} · {project.aspectRatio} {project.resolution}
+                </p>
+              </div>
             </Link>
           ))}
+          <button type="button" className="studio-project studio-project-new" onClick={() => setCreating(true)}>
+            <span className="studio-project-thumb studio-project-plus">+</span>
+            <div className="studio-project-body">
+              <h3>New project</h3>
+              <p className="muted small">Start from a template</p>
+            </div>
+          </button>
         </div>
       </section>
-    </div>
+
+      {creating && (
+        <CreateProjectModal
+          userId={userId}
+          templates={templates}
+          initialTemplateId={templates[0]?.id ?? ""}
+          onClose={() => setCreating(false)}
+          onCreated={(projectId) => navigate(`/projects/${projectId}`)}
+        />
+      )}
+    </StudioShell>
+  );
+}
+
+function TemplatesPage({
+  userId,
+  user,
+  onLogout,
+  onSaveName,
+}: {
+  userId: string;
+  user: SessionUser;
+  onLogout: () => void;
+  onSaveName: (name: string) => Promise<void>;
+}) {
+  const navigate = useNavigate();
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [query, setQuery] = useState("");
+  const [error, setError] = useState("");
+  const [pending, setPending] = useState<string | null>(null);
+
+  useEffect(() => {
+    void api
+      .templates()
+      .then(setTemplates)
+      .catch((cause) => setError(String(cause)));
+  }, []);
+
+  const visibleTemplates = query.trim()
+    ? templates.filter((template) =>
+        [template.name, template.description, ...template.skills]
+          .join(" ")
+          .toLowerCase()
+          .includes(query.trim().toLowerCase()),
+      )
+    : templates;
+
+  return (
+    <StudioShell active="templates" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+      <header className="studio-topbar">
+        <div className="studio-title">
+          <h1>Templates</h1>
+          <p>Start your next project from a proven structure</p>
+        </div>
+        <div className="studio-search">
+          <Search size={16} />
+          <input
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search templates"
+            aria-label="Search templates"
+          />
+        </div>
+      </header>
+
+      {error && <p className="error">{error}</p>}
+
+      <section className="studio-section">
+        <div className="studio-section-head">
+          <h2>All templates</h2>
+          <span className="studio-count">{visibleTemplates.length} templates</span>
+        </div>
+        <div className="studio-templates">
+          {visibleTemplates.map((template, index) => (
+            <article key={template.id} className="studio-template">
+              <div className="studio-thumb" style={{ background: studioGradient(index) }}>
+                <div className="shine" />
+              </div>
+              <div className="studio-template-body">
+                <h3>{template.name}</h3>
+                <p className="muted small">{template.description}</p>
+                <p className="studio-meta">
+                  {template.defaults.aspectRatio} · {template.defaults.resolution} · {template.defaults.duration}s
+                </p>
+                <div className="chips">
+                  {template.skills.slice(0, 4).map((skill) => (
+                    <span key={skill} className="chip">
+                      {skill}
+                    </span>
+                  ))}
+                </div>
+                <button type="button" className="studio-btn studio-btn-ghost" onClick={() => setPending(template.id)}>
+                  Use this template
+                </button>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {pending && (
+        <CreateProjectModal
+          userId={userId}
+          templates={templates}
+          initialTemplateId={pending}
+          onClose={() => setPending(null)}
+          onCreated={(projectId) => navigate(`/projects/${projectId}`)}
+        />
+      )}
+    </StudioShell>
+  );
+}
+
+function StudioPlaceholder({ icon, description }: { icon: ReactNode; description: string }) {
+  return (
+    <section className="studio-section">
+      <div className="studio-placeholder">
+        <span className="studio-placeholder-icon">{icon}</span>
+        <p className="muted">{description}</p>
+        <span className="chip">Coming soon</span>
+      </div>
+    </section>
+  );
+}
+
+function ElementsPage({
+  user,
+  onLogout,
+  onSaveName,
+}: {
+  user: SessionUser;
+  onLogout: () => void;
+  onSaveName: (name: string) => Promise<void>;
+}) {
+  return (
+    <StudioShell active="elements" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+      <header className="studio-topbar">
+        <div className="studio-title">
+          <h1>Elements</h1>
+          <p>Characters, props and locations for your scenes</p>
+        </div>
+      </header>
+      <StudioPlaceholder
+        icon={<Shapes size={28} />}
+        description="Build a reusable cast and set: characters, props and locations you can drop into any scene."
+      />
+    </StudioShell>
+  );
+}
+
+function TrashPage({
+  user,
+  onLogout,
+  onSaveName,
+}: {
+  user: SessionUser;
+  onLogout: () => void;
+  onSaveName: (name: string) => Promise<void>;
+}) {
+  return (
+    <StudioShell active="trash" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+      <header className="studio-topbar">
+        <div className="studio-title">
+          <h1>Trash</h1>
+          <p>Deleted projects and assets</p>
+        </div>
+      </header>
+      <StudioPlaceholder
+        icon={<Trash2 size={28} />}
+        description="Projects and assets you remove will land here so you can restore them before they're gone for good."
+      />
+    </StudioShell>
   );
 }
 

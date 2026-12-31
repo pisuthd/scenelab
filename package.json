@@ -15,6 +15,7 @@
     "diff": "npm run diff -w backend-cdk",
     "deploy": "npm run deploy -w backend-cdk",
     "destroy": "npm run destroy -w backend-cdk",
+    "dev": "concurrently -n server,client -c blue,green \"npm run dev -w server\" \"npm run dev -w client\"",
     "server": "npm run start -w server",
     "server:dev": "npm run dev -w server",
     "client:dev": "npm run dev -w client",
@@ -22,5 +23,8 @@
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "concurrently": "^10.1.0"
   }
 }
