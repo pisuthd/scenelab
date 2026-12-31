@@ -234,13 +234,6 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    if (req.method === "POST" && path === "/keys") {
-      const body = await readJson(req);
-      if (!body.name) throw new HttpError(400, "missing name");
-      writeKey(String(body.name), body.value ? String(body.value) : "");
-      return sendJson(res, 200, { ok: true, keys: maskedKeys() });
-    }
-
     if (req.method === "GET" && path === "/skills") return sendJson(res, 200, listSkills());
 
     const filesMatch = path.match(/^\/files\/(.+)$/);

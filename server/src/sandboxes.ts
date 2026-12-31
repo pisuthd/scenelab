@@ -12,6 +12,7 @@ export interface SandboxRow {
   network?: string;
   portId?: string;
   endpoint?: string;
+  refsDiskId?: string;
   phase: string;
   createdAt: string;
   updatedAt: string;
@@ -19,6 +20,7 @@ export interface SandboxRow {
 
 const dataDir = process.env.SCENELAB_SERVER_DATA_DIR ?? path.resolve(process.cwd(), "data");
 const dataFile = path.join(dataDir, "sandboxes.json");
+const refsFile = path.join(dataDir, "refs-disks.json");
 
 function loadRows(): Record<string, SandboxRow> {
   try {
@@ -31,6 +33,40 @@ function loadRows(): Record<string, SandboxRow> {
 function saveRows(rows: Record<string, SandboxRow>): void {
   fs.mkdirSync(dataDir, { recursive: true });
   fs.writeFileSync(dataFile, `${JSON.stringify(rows, null, 2)}\n`, "utf8");
+}
+
+function loadRefs(): Record<string, string> {
+  try {
+    return JSON.parse(fs.readFileSync(refsFile, "utf8")) as Record<string, string>;
+  } catch {
+    return {};
+  }
+}
+
+function saveRefs(refs: Record<string, string>): void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(refsFile, `${JSON.stringify(refs, null, 2)}\n`, "utf8");
+}
+
+/** The per-user media disk that holds generated refs and takes across sandbox reboots. */
+async function ensureRefsDisk(userId: string): Promise<string | undefined> {
+  const wanted = loadRefs()[userId];
+  const disks = await p.listDisks(config);
+  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "user";
+  const name = `refs-${safe}`;
+  const existing = disks.find((disk) => disk.id === wanted || disk.name === name);
+  if (existing) {
+    const refs = loadRefs();
+    refs[userId] = existing.id;
+    saveRefs(refs);
+    return existing.id;
+  }
+  const sizeGiB = Number(process.env.SCENELAB_REFS_DISK_GIB ?? 1);
+  const created = await p.createDisk(config, name, sizeGiB);
+  const refs = loadRefs();
+  refs[userId] = created.id;
+  saveRefs(refs);
+  return created.id;
 }
 
 function ingressHost(): string | undefined {
@@ -139,6 +175,10 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
   const network = await ensureNetwork();
   const templateId = await ensureTemplate(image);
   const clone = await p.copyDisk(config, templateId, `sandbox-${safe}-boot`);
+  const refsDiskId = await ensureRefsDisk(userId).catch((error) => {
+    console.warn(`refs disk for ${userId} unavailable: ${String(error)}`);
+    return undefined;
+  });
   const env: Record<string, string> = {
     PORT: "8080",
     WORKSPACE_DIR: "/srv/computer/workspace",
@@ -163,7 +203,16 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
     network,
     env,
     secretEnv,
+    disks: refsDiskId ? [{ name: "refs", disk: refsDiskId, mountAt: "/srv/computer/workspace" }] : undefined,
   });
+
+  if (refsDiskId) {
+    // The media disk is formatted root-owned; the sandbox runs as node (uid 1000).
+    await p
+      .execMachine(config, machine.id, ["chown", "-R", "1000:1000", "/srv/computer/workspace"])
+      .then(() => undefined)
+      .catch((error) => console.warn(`chown refs disk failed: ${String(error)}`));
+  }
 
   const port = await p.allocatePort(
     config,
@@ -183,6 +232,7 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
     network,
     portId: port.id,
     endpoint,
+    refsDiskId,
     phase: "running",
     createdAt: new Date().toISOString(),
     updatedAt: new Date().toISOString(),
@@ -230,7 +280,7 @@ export async function terminateSandbox(userId: string): Promise<{ ok: true; user
   const row = rows[userId];
   if (!row) return { ok: true, userId };
   await p.stopMachine(config, row.machineId).catch(() => undefined);
-  await p.removeMachine(config, row.machineId, "all").catch(() => undefined);
+  await p.removeMachine(config, row.machineId, "boot").catch(() => undefined);
   if (row.portId) await p.releasePort(config, row.portId).catch(() => undefined);
   delete rows[userId];
   saveRows(rows);

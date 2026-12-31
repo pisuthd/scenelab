@@ -8,21 +8,14 @@ CREATE TABLE IF NOT EXISTS users (
   id TEXT PRIMARY KEY,
   email TEXT UNIQUE NOT NULL,
   name TEXT,
-  email_verified_at TEXT,
   credit_cents INTEGER NOT NULL DEFAULT 100,
-  created_at TEXT NOT NULL
+  created_at TEXT NOT NULL,
+  password_hash TEXT
 );
 CREATE TABLE IF NOT EXISTS sessions (
   token TEXT PRIMARY KEY,
   user_id TEXT NOT NULL,
   expires_at TEXT NOT NULL,
-  created_at TEXT NOT NULL
-);
-CREATE TABLE IF NOT EXISTS otp_codes (
-  email TEXT NOT NULL,
-  code_hash TEXT NOT NULL,
-  expires_at TEXT NOT NULL,
-  consumed INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS credit_ledger (
@@ -38,10 +31,6 @@ export function openDatabase(file: string): Database.Database {
   const database = new Database(file);
   database.pragma("journal_mode = WAL");
   database.exec(AUTH_SCHEMA);
-  const columns = database.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
-  if (!columns.some((column) => column.name === "password_hash")) {
-    database.exec("ALTER TABLE users ADD COLUMN password_hash TEXT");
-  }
   return database;
 }
 

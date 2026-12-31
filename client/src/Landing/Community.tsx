@@ -15,9 +15,12 @@ export default function Community({ onStartCreating }: { onStartCreating: () => 
       </div>
       <div className="cta-band">
         <h2>Your studio is ready.</h2>
-        <button type="button" className="cta-gradient" onClick={onStartCreating}>
-          Start creating
-        </button>
+        <div className="cta-action">
+          <button type="button" className="cta-gradient" onClick={onStartCreating}>
+            Start with $1 free
+          </button>
+          <span className="cta-note">No card needed. Enough to make your first video.</span>
+        </div>
       </div>
     </section>
   );

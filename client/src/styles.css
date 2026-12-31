@@ -1013,6 +1013,18 @@ textarea {
   margin: 0;
 }
 
+.cta-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.5rem;
+}
+
+.cta-note {
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.6);
+}
+
 .landing-footer {
   display: flex;
   align-items: center;

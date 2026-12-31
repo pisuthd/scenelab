@@ -188,7 +188,9 @@ studioMediaRouter.post(
         status: "completed",
         jobId: result.jobId ? String(result.jobId) : undefined,
         videoPath: result.path ? String(result.path) : undefined,
-        videoUrl: result.url ? `${endpoint}${String(result.url)}` : undefined,
+        videoUrl: result.path
+          ? `/api/projects/${project.id}/assets/${String(result.path).split("/").map(encodeURIComponent).join("/")}`
+          : undefined,
       });
     } catch (error) {
       if (started) {

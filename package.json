@@ -19,7 +19,8 @@
     "server": "npm run start -w server",
     "server:dev": "npm run dev -w server",
     "client:dev": "npm run dev -w client",
-    "test": "npm run test -w app"
+    "test": "npm run test -w app",
+    "demo": "npm run one:deploy -w backend-cdk -- --yes && npm run cluster:13 -w scripts && npm run secrets:1 -w scripts && echo Next: set SCENELAB_SECRET_STORE=<store-id>, then npm run server and npm run client:dev"
   },
   "engines": {
     "node": ">=20"

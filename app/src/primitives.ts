@@ -71,6 +71,9 @@ export const diskFromImage = (config: AppConfig, image: string, name?: string, c
 export const copyDisk = (config: AppConfig, disk: string, name?: string) =>
   withClient(config, (client) => client.disk.copy(asRef(disk), name ? { name } : {}, { wait: true }));
 
+export const createDisk = (config: AppConfig, name: string, sizeGiB: number) =>
+  withClient(config, (client) => client.disk.create({ name, size: GiB(sizeGiB) }, { wait: true }));
+
 export const listDisks = (config: AppConfig) => withClient(config, (client) => client.disk.list());
 
 export const removeDisk = (config: AppConfig, disk: string) =>

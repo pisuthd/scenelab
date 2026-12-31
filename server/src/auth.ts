@@ -11,7 +11,6 @@ interface UserRow {
   id: string;
   email: string;
   name: string | null;
-  email_verified_at: string | null;
   credit_cents: number;
   created_at: string;
   password_hash: string | null;
@@ -104,23 +103,6 @@ export function refund(userId: string, cents: number, reason: string): void {
       now(),
     );
   })();
-}
-
-export async function sendEmail(to: string, subject: string, text: string): Promise<void> {
-  const apiKey = process.env.RESEND_API_KEY;
-  const from = process.env.EMAIL_FROM ?? "SceneLab <onboarding@resend.dev>";
-  if (!apiKey) {
-    console.log(`[scenelab] RESEND_API_KEY not set. ${subject} for ${to}: ${text}`);
-    return;
-  }
-  const response = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { authorization: `Bearer ${apiKey}`, "content-type": "application/json" },
-    body: JSON.stringify({ from, to: [to], subject, text }),
-  });
-  if (!response.ok) {
-    throw new Error(`email delivery failed (${response.status}): ${(await response.text()).slice(0, 200)}`);
-  }
 }
 
 function createSession(userId: string): string {

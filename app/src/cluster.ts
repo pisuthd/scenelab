@@ -143,8 +143,36 @@ export async function ensureAdminAccess(config: AppConfig): Promise<string | und
       'text',
     ],
   );
-  const groupId = described.stdout.trim();
-  if (described.code !== 0 || !groupId) return undefined;
+  let groupId = described.stdout.trim();
+  if (!groupId || groupId === "None") groupId = "";
+  let groupName = `${config.clusterName}-nodes`;
+  if (!groupId) {
+    // One-server and other stacks name their security group differently (e.g. scenelab-one-sg).
+    const fallback = await run(
+      'aws',
+      [
+        'ec2',
+        'describe-security-groups',
+        '--region',
+        config.region,
+        '--query',
+        "SecurityGroups[?contains(GroupName, 'scenelab')].[GroupId, GroupName]",
+        '--output',
+        'json',
+      ],
+    );
+    if (fallback.code === 0) {
+      const matches = JSON.parse(fallback.stdout) as Array<[string, string]>;
+      const preferred = matches.find(([, name]) => name === `${config.clusterName}-nodes`);
+      const chosen = preferred ?? matches[0];
+      if (chosen) {
+        groupId = chosen[0];
+        groupName = chosen[1];
+        console.log(`using security group ${chosen[1]} (${chosen[0]})`);
+      }
+    }
+  }
+  if (!groupId) return undefined;
 
   const permissions = await run(
     'aws',
@@ -177,7 +205,7 @@ export async function ensureAdminAccess(config: AppConfig): Promise<string | und
   if (authorized.code !== 0) {
     console.warn(`could not allow ${cidr}: ${authorized.stderr.trim()}`);
   } else {
-    console.log(`allowed operator IP ${cidr} into ${config.clusterName}-nodes`);
+    console.log(`allowed operator IP ${cidr} into ${groupName}`);
   }
   return cidr;
 }

@@ -180,8 +180,8 @@ export default function Hero({
 
       <main className="landing-main">
         <div className="hero">
-          <h1>Make your next faceless video with an agent</h1>
-          <p>Every project has its own studio computer, where your footage stays and your agent edits on your voice.</p>
+          <h1>Your own AI video studio. Ready in seconds.</h1>
+          <p>Every project gets its own private studio. Your footage stays there, your agent follows your direction, and you can roll back to any cut you approved.</p>
           <div className="chip-row">
             <span className="chip-prefix">Start with a template:</span>
             <div className="chips">
