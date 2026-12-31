@@ -48,6 +48,14 @@ export function initialized(): boolean {
   return Boolean(liveKey("PROVIDER_API_KEY"));
 }
 
+export function agentApiUrl(): string {
+  return process.env.AGENT_API_URL ?? "";
+}
+
+export function agentToken(): string {
+  return process.env.AGENT_TOKEN ?? "";
+}
+
 export function maskedKeys(): Record<string, string> {
   const out: Record<string, string> = {};
   for (const [name, value] of Object.entries(readKeys())) {

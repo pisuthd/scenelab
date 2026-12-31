@@ -131,7 +131,12 @@ export const api = {
   patchScene: (id: string, body: Record<string, unknown>) =>
     request<Scene>(`/scenes/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   elements: (id: string) => request<Element[]>(`/projects/${id}/elements`),
+  allElements: () => request<Element[]>("/elements"),
+  patchElement: (id: string, body: Record<string, unknown>) =>
+    request<Element>(`/elements/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteElement: (id: string) => request<{ ok: boolean }>(`/elements/${id}`, { method: "DELETE" }),
   syncSkills: (id: string) => request<{ ok: boolean; skillsDisk?: string }>(`/projects/${id}/skills`, { method: "POST" }),
+  sync: (id: string) => request<{ ok: boolean; endpoint?: string }>(`/projects/${id}/sync`, { method: "POST" }),
   addElement: (id: string, body: Record<string, unknown>) =>
     request<Element>(`/projects/${id}/elements`, { method: "POST", body: JSON.stringify(body) }),
   generateRef: (projectId: string, elementId: string) =>

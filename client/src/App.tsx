@@ -58,7 +58,7 @@ export default function App() {
     <Routes>
       <Route path="/" element={<ProjectsPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/templates" element={<TemplatesPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
-      <Route path="/elements" element={<ElementsPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/elements" element={<ElementsPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/trash" element={<TrashPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/projects/:projectId" element={<CanvasRoute userId={userId} user={user} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -521,14 +521,84 @@ function StudioPlaceholder({ icon, description }: { icon: ReactNode; description
 }
 
 function ElementsPage({
+  userId,
   user,
   onLogout,
   onSaveName,
 }: {
+  userId: string;
   user: SessionUser;
   onLogout: () => void;
   onSaveName: (name: string) => Promise<void>;
 }) {
+  const [elements, setElements] = useState<Element[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [filter, setFilter] = useState<"all" | Element["type"]>("all");
+  const [search, setSearch] = useState("");
+  const [modal, setModal] = useState<string | null>(null);
+  const [busy, setBusy] = useState("");
+  const [confirming, setConfirming] = useState<string | null>(null);
+
+  const load = async () => {
+    const [els, prj] = await Promise.all([api.allElements(), api.projects(userId)]);
+    setElements(els);
+    setProjects(prj);
+  };
+
+  useEffect(() => {
+    setLoading(true);
+    void load()
+      .catch((cause) => setError(String(cause)))
+      .finally(() => setLoading(false));
+  }, [userId]);
+
+  const projectName = (id: string) => projects.find((project) => project.id === id)?.name ?? "project";
+
+  const countOf = (type: Element["type"]) => elements.filter((element) => element.type === type).length;
+
+  const query = search.trim().toLowerCase();
+  const filtered = elements.filter((element) => {
+    if (filter !== "all" && element.type !== filter) return false;
+    if (!query) return true;
+    return `${element.name} ${element.look ?? ""} ${element.token}`.toLowerCase().includes(query);
+  });
+
+  const generateRef = async (element: Element) => {
+    setBusy(`ref-${element.id}`);
+    setError("");
+    try {
+      await api.generateRef(element.projectId, element.id);
+      await load();
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const remove = async (element: Element) => {
+    setBusy(`del-${element.id}`);
+    setError("");
+    try {
+      await api.deleteElement(element.id);
+      setElements((rows) => rows.filter((row) => row.id !== element.id));
+      setConfirming(null);
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const tabs: Array<{ key: "all" | Element["type"]; label: string; count: number }> = [
+    { key: "all", label: "All", count: elements.length },
+    { key: "character", label: "Characters", count: countOf("character") },
+    { key: "location", label: "Locations", count: countOf("location") },
+    { key: "prop", label: "Props", count: countOf("prop") },
+  ];
+
   return (
     <StudioShell active="elements" user={user} onLogout={onLogout} onSaveName={onSaveName}>
       <header className="studio-topbar">
@@ -536,12 +606,262 @@ function ElementsPage({
           <h1>Elements</h1>
           <p>Characters, props and locations for your scenes</p>
         </div>
+        <button type="button" className="studio-btn studio-btn-gradient" onClick={() => setModal("new")}>
+          New element
+        </button>
       </header>
-      <StudioPlaceholder
-        icon={<Shapes size={28} />}
-        description="Build a reusable cast and set: characters, props and locations you can drop into any scene."
-      />
+
+      {error && <p className="error">{error}</p>}
+
+      <section className="studio-section">
+        <div className="studio-section-head">
+          <h2>Your elements</h2>
+          <span className="studio-count">{elements.length} elements</span>
+        </div>
+
+        <div className="studio-toolbar">
+          <div className="studio-tabs" role="tablist" aria-label="Filter elements by type">
+            {tabs.map((tab) => (
+              <button
+                key={tab.key}
+                type="button"
+                role="tab"
+                aria-selected={filter === tab.key}
+                className={`studio-tab ${filter === tab.key ? "active" : ""}`}
+                onClick={() => setFilter(tab.key)}
+              >
+                {tab.label}
+                <span>{tab.count}</span>
+              </button>
+            ))}
+          </div>
+          <label className="studio-search">
+            <Search size={15} />
+            <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search elements" />
+          </label>
+        </div>
+
+        {loading ? (
+          <p className="muted">Loading…</p>
+        ) : filtered.length === 0 ? (
+          <div className="studio-placeholder">
+            <span className="studio-placeholder-icon">
+              <Shapes size={28} />
+            </span>
+            <p className="muted">
+              {elements.length === 0
+                ? "No elements yet. Add characters, props and locations from any project and they'll show up here."
+                : "No elements match this filter."}
+            </p>
+            {elements.length === 0 ? <Link to="/">Go to projects</Link> : null}
+          </div>
+        ) : (
+          <div className="elements-grid">
+            {filtered.map((element) => {
+              const cover = element.refs[0];
+              const gradient = studioGradient(element.name.length + element.name.charCodeAt(0));
+              const refBusy = busy === `ref-${element.id}`;
+              const delBusy = busy === `del-${element.id}`;
+              return (
+                <article className="element-card" key={element.id}>
+                  <div className="element-cover" style={{ background: cover ? undefined : gradient }}>
+                    {cover ? (
+                      <img src={elementRefUrl(element, cover)} alt={element.name} />
+                    ) : (
+                      <Shapes size={26} />
+                    )}
+                    <span className="element-type-chip">{element.type}</span>
+                  </div>
+                  <div className="element-body">
+                    <div className="element-head-row">
+                      <h3>{element.name}</h3>
+                      <code className="element-token">{`{{${element.token}}}`}</code>
+                    </div>
+                    {element.look ? (
+                      <p className="element-look">{element.look}</p>
+                    ) : (
+                      <p className="muted small">No look description yet.</p>
+                    )}
+                    {element.voice ? <p className="muted small">Voice: {element.voice}</p> : null}
+                    <Link className="element-project muted small" to={`/projects/${element.projectId}`}>
+                      From {projectName(element.projectId)} →
+                    </Link>
+                    {element.refs.length > 0 ? (
+                      <div className="element-refs">
+                        {element.refs.map((ref) => (
+                          <img key={ref} src={elementRefUrl(element, ref)} alt={element.name} />
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
+                  <div className="element-actions">
+                    <button
+                      type="button"
+                      className="studio-btn studio-btn-secondary"
+                      disabled={refBusy}
+                      onClick={() => void generateRef(element)}
+                    >
+                      {refBusy
+                        ? "Generating…"
+                        : `${element.refs.length ? "Regenerate ref" : "Generate ref"} · ${cost(IMAGE_CENTS)}`}
+                    </button>
+                    <button type="button" className="studio-btn studio-btn-secondary" onClick={() => setModal(element.id)}>
+                      Edit
+                    </button>
+                    {confirming === element.id ? (
+                      <>
+                        <button
+                          type="button"
+                          className="studio-btn studio-btn-danger"
+                          disabled={delBusy}
+                          onClick={() => void remove(element)}
+                        >
+                          {delBusy ? "Deleting…" : "Confirm delete"}
+                        </button>
+                        <button type="button" className="studio-btn studio-btn-secondary" onClick={() => setConfirming(null)}>
+                          Cancel
+                        </button>
+                      </>
+                    ) : (
+                      <button type="button" className="studio-btn studio-btn-secondary" onClick={() => setConfirming(element.id)}>
+                        Delete
+                      </button>
+                    )}
+                  </div>
+                </article>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
+      {modal === "new" ? (
+        <ElementModal
+          projects={projects}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setModal(null);
+            void load();
+          }}
+        />
+      ) : null}
+      {modal && modal !== "new" ? (
+        <ElementModal
+          element={elements.find((row) => row.id === modal)}
+          projects={projects}
+          onClose={() => setModal(null)}
+          onSaved={() => {
+            setModal(null);
+            void load();
+          }}
+        />
+      ) : null}
     </StudioShell>
+  );
+}
+
+function elementRefUrl(element: Element, ref: string): string {
+  return /^https?:\/\//.test(ref) ? ref : assetUrl(element.projectId, ref);
+}
+
+function ElementModal({
+  element,
+  projects,
+  onClose,
+  onSaved,
+}: {
+  element?: Element;
+  projects: Project[];
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [type, setType] = useState<Element["type"]>(element?.type ?? "character");
+  const [projectId, setProjectId] = useState(element?.projectId ?? projects[0]?.id ?? "");
+  const [name, setName] = useState(element?.name ?? "");
+  const [look, setLook] = useState(element?.look ?? "");
+  const [voice, setVoice] = useState(element?.voice ?? "");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!name.trim() || (!element && !projectId)) return;
+    setBusy(true);
+    setError("");
+    try {
+      const body = {
+        type,
+        name: name.trim(),
+        look: look.trim() || undefined,
+        voice: voice.trim() || undefined,
+      };
+      if (element) await api.patchElement(element.id, body);
+      else await api.addElement(projectId, body);
+      onSaved();
+    } catch (cause) {
+      setError(String(cause));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div
+      className="studio-modal-overlay"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <div className="studio-modal" role="dialog" aria-modal="true" aria-label={element ? "Edit element" : "New element"}>
+        <h2>{element ? "Edit element" : "New element"}</h2>
+        <p>
+          {element
+            ? "Update how this element appears in prompts."
+            : "Elements are shared across all your projects."}
+        </p>
+        <form className="studio-form studio-form-stack" onSubmit={submit}>
+          {element ? null : (
+            <select value={projectId} onChange={(event) => setProjectId(event.target.value)}>
+              {projects.length === 0 ? <option value="">No projects yet</option> : null}
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <select value={type} onChange={(event) => setType(event.target.value as Element["type"])}>
+            <option value="character">Character</option>
+            <option value="location">Location</option>
+            <option value="prop">Prop</option>
+          </select>
+          <input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="name" />
+          <input value={look} onChange={(event) => setLook(event.target.value)} placeholder="look description" />
+          <input value={voice} onChange={(event) => setVoice(event.target.value)} placeholder="voice (optional)" />
+          {error && <p className="error">{error}</p>}
+          <div className="studio-modal-actions">
+            <button type="button" className="studio-btn studio-btn-secondary" onClick={onClose}>
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="studio-btn studio-btn-gradient"
+              disabled={busy || !name.trim() || (!element && !projectId)}
+            >
+              {busy ? "Saving…" : element ? "Save" : "Create"}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
   );
 }
 
@@ -601,6 +921,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     setScenes(sc);
     setElements(el);
     if (proj.templateId) void api.syncSkills(projectId).catch(() => undefined);
+    void api.sync(projectId).catch(() => undefined);
     const rows: Record<string, Take[]> = {};
     for (const scene of sc) rows[scene.id] = await api.takes(scene.id);
     setTakes(rows);

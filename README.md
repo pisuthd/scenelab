@@ -21,7 +21,10 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/). Submiss
 - **Approve → take → keeper → cut.** Prompt approval gates paid generation; cast tokens resolve to
   reference images (`{{token.look}}`, `@ImageN`); takes are picked and concatenated with ffmpeg.
 - **A real computer per user.** Chat with the project context over SSE, TTS/STT, and a live sandbox
-  panel (phase, machine, virtax overview, suspend/resume/terminate).
+  panel (phase, machine, virtax overview, suspend/resume/terminate). The agent has full authority in
+  its sandbox: `shell`, `read_file`, `write_file`, plus `studio` tools (read/create elements and
+  scenes), and ships the **ffmpeg-skill** pack for real edits (cuts, captions, loudness, 9:16
+  reframes).
 
 ## How it uses Virtax
 
@@ -44,6 +47,7 @@ flowchart LR
 | Hibernate / wake | `hibernate` / `wake` (memory kept) | Idle studios suspend in ~2 s and resume where they left off. |
 | Media that survives reboots | persistent per-user **disk** (`refs-<user>`, CoW) | Refs and takes live outside the boot clone; terminate + boot keeps them. |
 | Template skill packs | hot-plugged **CoW disk** | `scene:0` builds a skill disk per template; opening a project copies and plugs it into the running sandbox — skills swap with no restart. |
+| Agent edits media in-VM | `machine.exec` + shell tools | `ffmpeg-skill` runs inside the sandbox (FFmpeg 7 static); outputs stay on the user's media disk. |
 | Provider keys stay out of VMs | **secret store** (`--env-secret` style refs) | Keys are write-only, injected at start; the server never holds or forwards them. |
 | Fork / rollback / variants | `point` + `fork` primitives | Capture a machine with memory, copy its boot disk, resume on any worker. |
 | Live cluster view | `Cluster/Events` stream | The server proxies virtax events over WebSocket. |

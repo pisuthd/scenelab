@@ -81,6 +81,61 @@ async function postJson(endpoint: string, path: string, body: unknown): Promise<
   return payload;
 }
 
+interface PendingOp {
+  kind: "project.update" | "elements.create" | "elements.update" | "scenes.create" | "scenes.update";
+  payload: Record<string, unknown>;
+}
+
+function pick(source: Record<string, unknown>, keys: string[]): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of keys) if (source[key] !== undefined) out[key] = source[key];
+  return out;
+}
+
+/** Apply studio mutations queued by the sandbox agent, then clear the queue. */
+async function flushPending(project: Project, endpoint: string): Promise<void> {
+  const response = await fetch(`${endpoint}/studio/pending`);
+  if (!response.ok) return;
+  const { ops } = (await response.json()) as { ops: PendingOp[] };
+  for (const op of ops) {
+    if (op.kind === "project.update") {
+      store.patchProject(project.id, pick(op.payload, ["name", "logline", "genre", "style"]) as Partial<Project>);
+    }
+    if (op.kind === "elements.create") {
+      const type = ["character", "location", "prop"].includes(String(op.payload.type)) ? String(op.payload.type) : "character";
+      store.addElement(project.userId, project.id, {
+        type: type as "character" | "location" | "prop",
+        name: String(op.payload.name ?? "element"),
+        look: op.payload.look ? String(op.payload.look) : undefined,
+        voice: op.payload.voice ? String(op.payload.voice) : undefined,
+      });
+    }
+    if (op.kind === "elements.update") {
+      const element = store.snapshot().elements.find((row) => row.id === op.payload.id && row.userId === project.userId);
+      if (element) store.patchElement(element.id, pick(op.payload, ["name", "look", "voice"]) as Record<string, unknown>);
+    }
+    if (op.kind === "scenes.create") {
+      const stories = store.listStories(project.id);
+      let storyId = op.payload.storyId ? String(op.payload.storyId) : stories[0]?.id;
+      if (!storyId) storyId = store.addStory(project.id, { title: "Story 1" }).id;
+      store.addScene(storyId, {
+        title: String(op.payload.title ?? "Scene"),
+        description: op.payload.description ? String(op.payload.description) : undefined,
+        location: op.payload.location ? String(op.payload.location) : undefined,
+        cast: Array.isArray(op.payload.cast) ? op.payload.cast.map(String) : undefined,
+        duration: Number(op.payload.duration ?? 4),
+        ratio: String(op.payload.ratio ?? "16:9"),
+        prompt: String(op.payload.prompt ?? ""),
+      });
+    }
+    if (op.kind === "scenes.update") {
+      const scene = store.snapshot().scenes.find((row) => row.id === op.payload.id && row.projectId === project.id);
+      if (scene) store.patchScene(scene.id, pick(op.payload, ["title", "description", "location", "prompt", "duration", "ratio", "promptStatus", "cast"]) as Record<string, unknown>);
+    }
+  }
+  if (ops.length > 0) await fetch(`${endpoint}/studio/pending/clear`, { method: "POST" }).catch(() => undefined);
+}
+
 export const studioMediaRouter = Router();
 
   studioMediaRouter.post(
@@ -89,6 +144,7 @@ export const studioMediaRouter = Router();
     const project = ownedProject(req, req.params.id);
     await sb.syncProjectSkills(project).catch(() => undefined);
     const endpoint = await endpointFor(project);
+    await flushPending(project, endpoint);
     await syncContext(endpoint, project);
     return { ok: true, endpoint };
   }),

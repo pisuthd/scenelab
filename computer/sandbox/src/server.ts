@@ -27,6 +27,8 @@ import {
   setStudio,
   studio,
   systemBrief,
+  pendingOps,
+  clearPendingOps,
   type StudioSnapshot,
 } from "./studio.js";
 
@@ -93,7 +95,7 @@ async function readRaw(req: http.IncomingMessage, limit = 8 * 1024 * 1024): Prom
 }
 
 function systemPrompt(): string {
-  return `You are ${currentName()}, a helpful assistant living in user ${currentUserId()}'s scenelab sandbox. Answer concisely.${systemBrief()}`;
+  return `You are ${currentName()}, a helpful assistant living in user ${currentUserId()}'s scenelab sandbox. Answer concisely. You have tools: shell (full command execution in the sandbox), read_file, write_file, and studio (read/create elements and scenes, read project and takes). Use them to inspect and edit media, run ffmpeg/ffmpeg-skill, and keep the project data in sync.${systemBrief()}`;
 }
 
 async function runAgent(run: Run, text: string, conversationId: string): Promise<void> {
@@ -218,8 +220,10 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       if (body.userId) process.env.AGENT_USER_ID = String(body.userId);
       if (body.name) process.env.AGENT_NAME = String(body.name);
-      if (body.apiUrl) process.env.PROVIDER_BASE_URL = String(body.apiUrl);
-      if (body.model) process.env.PROVIDER_MODEL = String(body.model);
+  if (body.apiUrl) process.env.PROVIDER_BASE_URL = String(body.apiUrl);
+  if (body.model) process.env.PROVIDER_MODEL = String(body.model);
+  if (body.agentApiUrl) process.env.AGENT_API_URL = String(body.agentApiUrl);
+  if (body.agentToken) process.env.AGENT_TOKEN = String(body.agentToken);
       if (body.secrets && typeof body.secrets === "object") {
         for (const [name, value] of Object.entries(body.secrets as Record<string, unknown>)) {
           if (typeof value === "string") writeKey(name, value);
@@ -248,6 +252,15 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && path === "/studio/context") {
       return sendJson(res, 200, studio() ?? null);
+    }
+
+    if (req.method === "GET" && path === "/studio/pending") {
+      return sendJson(res, 200, { ops: pendingOps() });
+    }
+
+    if (req.method === "POST" && path === "/studio/pending/clear") {
+      clearPendingOps();
+      return sendJson(res, 200, { ok: true });
     }
 
     if (req.method === "POST" && path === "/studio/context") {

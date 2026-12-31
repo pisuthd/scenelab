@@ -72,6 +72,108 @@ export function studio(): StudioSnapshot | undefined {
   return current;
 }
 
+export type PendingOpKind = "project.update" | "elements.create" | "elements.update" | "scenes.create" | "scenes.update";
+
+export interface PendingOp {
+  kind: PendingOpKind;
+  payload: Record<string, unknown>;
+}
+
+function pendingFile(): string {
+  return path.join(workspaceDir, ".narok", "pending-ops.json");
+}
+
+export function pendingOps(): PendingOp[] {
+  try {
+    return JSON.parse(fs.readFileSync(pendingFile(), "utf8")) as PendingOp[];
+  } catch {
+    return [];
+  }
+}
+
+export function clearPendingOps(): void {
+  fs.mkdirSync(path.dirname(pendingFile()), { recursive: true });
+  fs.writeFileSync(pendingFile(), "[]\n");
+}
+
+function writePending(ops: PendingOp[]): void {
+  fs.mkdirSync(path.dirname(pendingFile()), { recursive: true });
+  fs.writeFileSync(pendingFile(), `${JSON.stringify(ops, null, 2)}\n`);
+}
+
+function applyLocalOp(kind: PendingOpKind, payload: Record<string, unknown>): void {
+  const snap = studio();
+  if (!snap) return;
+  if (kind === "project.update") {
+    for (const key of ["name", "logline", "genre", "style"] as const) {
+      if (payload[key] !== undefined) snap.project[key] = String(payload[key]);
+    }
+  }
+  if (kind === "elements.create") {
+    snap.elements.push({
+      id: String(payload.id ?? `elm_local_${Date.now()}`),
+      type: String(payload.type ?? "character"),
+      name: String(payload.name ?? "element"),
+      look: payload.look ? String(payload.look) : undefined,
+      voice: payload.voice ? String(payload.voice) : undefined,
+      refs: [],
+      token: String(payload.token ?? "element"),
+    });
+  }
+  if (kind === "elements.update") {
+    const element = snap.elements.find((row) => row.id === payload.id);
+    if (element) {
+      for (const key of ["name", "look", "voice"] as const) {
+        if (payload[key] !== undefined) element[key] = String(payload[key]);
+      }
+    }
+  }
+  if (kind === "scenes.create") {
+    snap.scenes.push({
+      id: String(payload.id ?? `scn_local_${Date.now()}`),
+      storyId: String(payload.storyId ?? snap.stories[0]?.id ?? ""),
+      title: String(payload.title ?? "Scene"),
+      description: payload.description ? String(payload.description) : undefined,
+      location: payload.location ? String(payload.location) : undefined,
+      cast: Array.isArray(payload.cast) ? payload.cast.map(String) : [],
+      duration: Number(payload.duration ?? 4),
+      ratio: String(payload.ratio ?? "16:9"),
+      prompt: String(payload.prompt ?? ""),
+      promptStatus: "draft",
+      order: snap.scenes.length,
+    });
+  }
+  if (kind === "scenes.update") {
+    const scene = snap.scenes.find((row) => row.id === payload.id);
+    if (scene) {
+      for (const key of ["title", "description", "location", "prompt", "duration", "ratio"] as const) {
+        if (payload[key] !== undefined) scene[key] = payload[key] as never;
+      }
+      if (Array.isArray(payload.cast)) scene.cast = payload.cast.map(String);
+      if (payload.promptStatus !== undefined) scene.promptStatus = String(payload.promptStatus);
+    }
+  }
+}
+
+/** Queue a studio mutation for the server to apply on the next sync; apply locally too. */
+export function queueStudioOp(kind: PendingOpKind, payload: Record<string, unknown>): void {
+  const ops = pendingOps();
+  ops.push({ kind, payload });
+  writePending(ops);
+  applyLocalOp(kind, payload);
+}
+
+export type StudioReadAction = "project.get" | "elements.list" | "scenes.list";
+
+export function studioView(action: StudioReadAction): unknown {
+  const snap = studio();
+  if (!snap) return null;
+  if (action === "project.get") return snap.project;
+  if (action === "elements.list") return snap.elements;
+  if (action === "scenes.list") return snap.scenes;
+  return null;
+}
+
 export function skillsDir(): string {
   return path.join(workspaceDir, "skills");
 }
