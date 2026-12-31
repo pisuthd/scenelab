@@ -80,6 +80,9 @@ export interface SandboxRow {
   network?: string;
   portId?: string;
   endpoint?: string;
+  refsDiskId?: string;
+  skillsTemplate?: string;
+  lastUsedAt?: string;
   phase: string;
   createdAt: string;
   updatedAt: string;
@@ -137,6 +140,9 @@ export const api = {
   deleteElement: (id: string) => request<{ ok: boolean }>(`/elements/${id}`, { method: "DELETE" }),
   syncSkills: (id: string) => request<{ ok: boolean; skillsDisk?: string }>(`/projects/${id}/skills`, { method: "POST" }),
   sync: (id: string) => request<{ ok: boolean; endpoint?: string }>(`/projects/${id}/sync`, { method: "POST" }),
+  checkpoint: (id: string) => request<{ point: string; createdAt: string }>(`/projects/${id}/checkpoint`, { method: "POST" }),
+  checkpointInfo: (id: string) => request<{ point: string; createdAt: string } | null>(`/projects/${id}/checkpoint`),
+  restore: (id: string) => request<SandboxRow>(`/projects/${id}/restore`, { method: "POST" }),
   addElement: (id: string, body: Record<string, unknown>) =>
     request<Element>(`/projects/${id}/elements`, { method: "POST", body: JSON.stringify(body) }),
   generateRef: (projectId: string, elementId: string) =>

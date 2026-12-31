@@ -3,6 +3,7 @@ import * as path from "node:path";
 import express, { type ErrorRequestHandler } from "express";
 import { WebSocketServer } from "ws";
 import { ensureAdminAccess } from "../../app/src/cluster.js";
+import { hibernateIdleSandboxes } from "./sandboxes.js";
 import { enableSharedClient } from "../../app/src/primitives.js";
 import { api } from "./app.js";
 import { closeClient } from "./client.js";
@@ -69,6 +70,12 @@ const adminRefresh = setInterval(() => {
   void ensureAdminAccess(config).catch(() => undefined);
 }, 10 * 60_000);
 adminRefresh.unref?.();
+
+void hibernateIdleSandboxes().catch(() => undefined);
+const idleSweep = setInterval(() => {
+  void hibernateIdleSandboxes().catch(() => undefined);
+}, 60_000);
+idleSweep.unref?.();
 
 void keepStreaming();
 

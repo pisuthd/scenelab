@@ -18,9 +18,9 @@ COPY package.json package-lock.json* ./
 RUN npm install --omit=dev --no-audit --no-fund
 COPY workspace ./workspace
 RUN mkdir -p "$WORKSPACE_DIR/.narok" && chown -R node:node /srv/computer
-RUN mkdir -p /srv/computer/workspace/skills/ffmpeg-skill \
-  && node -e "fetch('https://raw.githubusercontent.com/kajisho5/ffmpeg-skill/refs/heads/main/skills/ffmpeg-skill/SKILL.md').then(r=>r.text()).then(t=>require('fs').writeFileSync('/srv/computer/workspace/skills/ffmpeg-skill/SKILL.md',t))" \
-  && npm install -g ffmpeg-skill --no-audit --no-fund \
+RUN npm install -g ffmpeg-skill@5.6.11 --no-audit --no-fund \
+  && mkdir -p /srv/computer/baked-skills/ffmpeg-skill \
+  && cp "$(npm root -g)/ffmpeg-skill/skills/ffmpeg-skill/SKILL.md" /srv/computer/baked-skills/ffmpeg-skill/SKILL.md \
   && curl -fsSL https://johnvansickle.com/ffmpeg/releases/ffmpeg-release-amd64-static.tar.xz -o /tmp/ffmpeg.tar.xz \
   && tar -xJf /tmp/ffmpeg.tar.xz -C /tmp \
   && cp /tmp/ffmpeg-*-amd64-static/ffmpeg /tmp/ffmpeg-*-amd64-static/ffprobe /usr/local/bin/ \

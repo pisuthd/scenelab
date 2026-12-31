@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronDown, Layers, LayoutGrid, Search, Shapes, Trash2 } from "lucide-react";
+import { ChevronDown, Layers, LayoutGrid, Search, Server, Shapes, Trash2 } from "lucide-react";
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import Landing from "./Landing";
 import MentionTextarea from "./MentionTextarea";
@@ -60,6 +60,7 @@ export default function App() {
       <Route path="/templates" element={<TemplatesPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/elements" element={<ElementsPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/trash" element={<TrashPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/sandbox" element={<SandboxPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/projects/:projectId" element={<CanvasRoute userId={userId} user={user} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -79,7 +80,7 @@ function StudioShell({
   onSaveName,
   children,
 }: {
-  active: "projects" | "templates" | "elements" | "trash";
+  active: "projects" | "templates" | "elements" | "trash" | "sandbox";
   user: SessionUser;
   onLogout: () => void;
   onSaveName: (name: string) => Promise<void>;
@@ -108,6 +109,10 @@ function StudioShell({
           <Link className={`studio-navlink ${active === "trash" ? "active" : ""}`} to="/trash">
             <Trash2 size={18} />
             Trash
+          </Link>
+          <Link className={`studio-navlink ${active === "sandbox" ? "active" : ""}`} to="/sandbox">
+            <Server size={18} />
+            Sandbox
           </Link>
         </nav>
 
@@ -1156,6 +1161,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
 
           <SandboxPanel
             userId={userId}
+            projectId={projectId}
             row={sandbox}
             overview={overview}
             busy={busy}
@@ -1169,12 +1175,14 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
 
 function SandboxPanel({
   userId,
+  projectId,
   row,
   overview,
   busy,
   onAction,
 }: {
   userId: string;
+  projectId: string;
   row: SandboxRow | null;
   overview: Overview | null;
   busy: string;
@@ -1208,14 +1216,117 @@ function SandboxPanel({
         <button disabled={!row || busy === "sandbox-resume"} onClick={() => onAction("sandbox-resume", () => api.resumeSandbox(userId))}>
           {busy === "sandbox-resume" ? "Resuming…" : "Resume"}
         </button>
+        <button
+          disabled={!row || busy === "checkpoint"}
+          onClick={() =>
+            onAction("checkpoint", async () => {
+              await api.checkpoint(projectId);
+              return (await api.sandbox(userId)) ?? row!;
+            })
+          }
+        >
+          {busy === "checkpoint" ? "Saving…" : "Checkpoint"}
+        </button>
+        <button disabled={!row || busy === "restore"} onClick={() => onAction("restore", () => api.restore(projectId))}>
+          {busy === "restore" ? "Restoring…" : "Restore checkpoint"}
+        </button>
       </div>
       {overview && (
         <p className="muted small">
-          virtax: {overview.machines.length} machines · {overview.disks.length} disks · {overview.points.length} points ·{" "}
+          Cluster (all users): {overview.machines.length} machines · {overview.disks.length} disks · {overview.points.length} points ·{" "}
           {overview.networks.length} networks · {overview.hosts.length} hosts · {overview.ports.length} ports
         </p>
       )}
     </section>
+  );
+}
+
+function SandboxPage({
+  userId,
+  user,
+  onLogout,
+  onSaveName,
+}: {
+  userId: string;
+  user: SessionUser;
+  onLogout: () => void;
+  onSaveName: (name: string) => Promise<void>;
+}) {
+  const [row, setRow] = useState<SandboxRow | null>(null);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  const load = async () => {
+    setRow(await api.sandbox(userId));
+    setOverview(await api.overview().catch(() => null));
+  };
+
+  useEffect(() => {
+    void load();
+  }, [userId]);
+
+  const run = async (key: string, action: () => Promise<SandboxRow>) => {
+    setBusy(key);
+    setError("");
+    try {
+      setRow(await action());
+      await load();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setBusy("");
+    }
+  };
+
+  return (
+    <StudioShell active="sandbox" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+      <div className="page">
+        <section className="card">
+          <h2>Your sandbox</h2>
+          {!row && <p className="muted">No sandbox yet for {userId}. Boot one to start.</p>}
+          {row && (
+            <dl className="status">
+              <dt>phase</dt>
+              <dd>{row.phase}</dd>
+              <dt>machine</dt>
+              <dd>{row.machineId}</dd>
+              <dt>endpoint</dt>
+              <dd>{row.endpoint ?? "-"}</dd>
+              <dt>network</dt>
+              <dd>{row.network ?? "-"}</dd>
+              <dt>media disk</dt>
+              <dd>{row.refsDiskId ?? "-"}</dd>
+              <dt>skill pack</dt>
+              <dd>{row.skillsTemplate ?? "-"}</dd>
+              <dt>updated</dt>
+              <dd>{new Date(row.updatedAt).toLocaleTimeString()}</dd>
+            </dl>
+          )}
+          <div className="row">
+            <button disabled={Boolean(row) || busy === "sandbox-boot"} onClick={() => void run("sandbox-boot", () => api.bootSandbox(userId))}>
+              {busy === "sandbox-boot" ? "Booting…" : "Boot"}
+            </button>
+            <button disabled={!row || busy === "sandbox-suspend"} onClick={() => void run("sandbox-suspend", () => api.suspendSandbox(userId))}>
+              {busy === "sandbox-suspend" ? "Suspending…" : "Suspend"}
+            </button>
+            <button disabled={!row || busy === "sandbox-resume"} onClick={() => void run("sandbox-resume", () => api.resumeSandbox(userId))}>
+              {busy === "sandbox-resume" ? "Resuming…" : "Resume"}
+            </button>
+          </div>
+          {error && <p className="auth-error">{error}</p>}
+          <p className="muted small">
+            Idle sandboxes hibernate automatically (default 15 min) and wake on the next request.
+          </p>
+          {overview && (
+            <p className="muted small">
+              Cluster (all users): {overview.machines.length} machines · {overview.disks.length} disks · {overview.points.length} points ·{" "}
+              {overview.networks.length} networks · {overview.hosts.length} hosts · {overview.ports.length} ports
+            </p>
+          )}
+        </section>
+      </div>
+    </StudioShell>
   );
 }
 

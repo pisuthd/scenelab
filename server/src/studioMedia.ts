@@ -50,7 +50,7 @@ function snapshot(project: Project): StudioSnapshot {
 async function endpointFor(project: Project): Promise<string> {
   const row = await sb.bootSandbox(project.userId);
   if (!row.endpoint) throw new HttpError(503, "sandbox unavailable");
-  return row.endpoint;
+  return sb.ensureEndpoint(project.userId);
 }
 
 async function syncContext(endpoint: string, project: Project): Promise<void> {
@@ -143,7 +143,7 @@ export const studioMediaRouter = Router();
   wrap(async (req) => {
     const project = ownedProject(req, req.params.id);
     await sb.syncProjectSkills(project).catch(() => undefined);
-    const endpoint = await endpointFor(project);
+    const endpoint = await sb.ensureEndpoint(project.userId);
     await flushPending(project, endpoint);
     await syncContext(endpoint, project);
     return { ok: true, endpoint };

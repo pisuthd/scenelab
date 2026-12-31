@@ -5,7 +5,7 @@ import type { CreateElementInput, CreateSceneInput } from "../../app/src/scene/r
 import type { Cut, Element, Project, Scene, Story, Take, TemplateSeed } from "../../app/src/scene/types.js";
 import { openRepository } from "./db.js";
 import { currentUser } from "./auth.js";
-import { syncProjectSkills } from "./sandboxes.js";
+import { syncProjectSkills, checkpointProject, restoreProject, projectCheckpoint } from "./sandboxes.js";
 import { HttpError } from "./errors.js";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -284,6 +284,30 @@ studioRouter.post(
     const project = ownedProject(req, req.params.id);
     const disk = await syncProjectSkills(project).catch((error) => `error: ${String(error)}`);
     return { ok: true, skillsDisk: disk };
+  }),
+);
+
+studioRouter.get(
+  "/projects/:id/checkpoint",
+  wrap(async (req) => {
+    ownedProject(req, req.params.id);
+    return projectCheckpoint(req.params.id) ?? null;
+  }),
+);
+
+studioRouter.post(
+  "/projects/:id/checkpoint",
+  wrap(async (req) => {
+    const project = ownedProject(req, req.params.id);
+    return checkpointProject(project.id, project.userId);
+  }),
+);
+
+studioRouter.post(
+  "/projects/:id/restore",
+  wrap(async (req) => {
+    const project = ownedProject(req, req.params.id);
+    return restoreProject(project.id, project.userId);
   }),
 );
 

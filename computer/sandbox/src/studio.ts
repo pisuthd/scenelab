@@ -150,7 +150,7 @@ function applyLocalOp(kind: PendingOpKind, payload: Record<string, unknown>): vo
         if (payload[key] !== undefined) scene[key] = payload[key] as never;
       }
       if (Array.isArray(payload.cast)) scene.cast = payload.cast.map(String);
-      if (payload.promptStatus !== undefined) scene.promptStatus = String(payload.promptStatus);
+    
     }
   }
 }
@@ -183,9 +183,14 @@ export function mountedSkillsDir(): string {
   return "/srv/computer/skills";
 }
 
+/** Skills baked into the image, safe from the workspace disk mount. */
+export function bakedSkillsDir(): string {
+  return "/srv/computer/baked-skills";
+}
+
 function skillPackDirs(): string[] {
   const dirs: string[] = [];
-  for (const root of [skillsDir(), mountedSkillsDir()]) {
+  for (const root of [skillsDir(), mountedSkillsDir(), bakedSkillsDir()]) {
     try {
       for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
         if (entry.isDirectory()) dirs.push(path.join(root, entry.name));
@@ -232,6 +237,14 @@ export function readSkills(maxChars = 200_000): SkillText[] {
   return out;
 }
 
+/** One-line hints instead of pasting whole skill packs into every prompt. */
+export function skillIndex(hintChars = 180): string[] {
+  return readSkills(hintChars).map((skill) => {
+    const hint = skill.text.replace(/\s+/g, " ").trim().slice(0, hintChars);
+    return `${skill.name} (${skill.file}) — ${hint}`;
+  });
+}
+
 export function systemBrief(): string {
   const snapshot = studio();
   if (!snapshot) return "";
@@ -244,7 +257,7 @@ export function systemBrief(): string {
     `Elements: ${snapshot.elements.map((element) => `${element.token} (${element.type})`).join(", ") || "none"}`,
     `Scenes: ${snapshot.scenes.length}`,
     `Skills: ${listSkills().join(", ") || "none"}`,
-    ...readSkills(30_000).map((skill) => `Skill brief — ${skill.name}:\n${skill.text}`),
+    `Skill index (use read_file on the full path when a task needs it): ${skillIndex().join(" | ") || "none"}`,
   ].filter(Boolean);
   return `\n\n${lines.join("\n")}`;
 }

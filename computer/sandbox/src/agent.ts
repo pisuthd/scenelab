@@ -33,7 +33,7 @@ interface ProviderStreamJson {
   choices?: Array<{ delta?: StreamDelta }>;
 }
 
-const MAX_TOOL_ROUNDS = 4;
+const MAX_TOOL_ROUNDS = 8;
 
 function providerTools(): ProviderTool[] {
   return toolDefinitions().map((tool) => ({
@@ -177,6 +177,7 @@ export async function* streamChat(
       thread.push({ role: "tool", content: result, tool_call_id: call.id });
     }
   }
+  yield { chunk: `\n\n[Stopped after ${MAX_TOOL_ROUNDS} tool rounds. The edits above are queued; ask me to continue.]` };
   yield { done: true };
 }
 

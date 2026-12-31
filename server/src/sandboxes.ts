@@ -15,6 +15,7 @@ export interface SandboxRow {
   refsDiskId?: string;
   skillsDiskId?: string;
   skillsTemplate?: string;
+  lastUsedAt?: string;
   phase: string;
   createdAt: string;
   updatedAt: string;
@@ -117,6 +118,14 @@ async function syncSkillPack(row: SandboxRow, templateId: string | undefined): P
   const copyId = await p.copyDiskRetry(config, wanted, `skills-${templateId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 20)}-${row.userId.slice(0, 10)}`);
   await p.execMachine(config, row.machineId, ["mkdir", "-p", `/srv/computer/skills/${templateId}`]).catch(() => undefined);
   await p.plugDisk(config, row.machineId, { name: "skills", disk: copyId, mountAt: `/srv/computer/skills/${templateId}` });
+  // Drop stale copies of earlier syncs for this user.
+  const prefix = `skills-`;
+  const userTag = row.userId.slice(0, 10);
+  for (const disk of await p.listDisks(config)) {
+    if (disk.id !== copyId && (disk.name ?? "").startsWith(prefix) && (disk.name ?? "").includes(userTag)) {
+      await p.removeDisk(config, disk.id).catch(() => undefined);
+    }
+  }
   row.skillsDiskId = copyId;
   row.skillsTemplate = templateId;
   saveRow(row);
@@ -128,6 +137,112 @@ export async function syncProjectSkills(project: { id: string; userId: string; t
   const row = loadRows()[project.userId];
   if (!row?.machineId) return undefined;
   return syncSkillPack(row, project.templateId);
+}
+
+interface Checkpoint {
+  point: string;
+  machineId: string;
+  endpoint?: string;
+  createdAt: string;
+}
+
+function checkpointsFile(): string {
+  return path.join(dataDir, "checkpoints.json");
+}
+
+function loadCheckpoints(): Record<string, Checkpoint> {
+  try {
+    return JSON.parse(fs.readFileSync(checkpointsFile(), "utf8")) as Record<string, Checkpoint>;
+  } catch {
+    return {};
+  }
+}
+
+function saveCheckpoints(rows: Record<string, Checkpoint>): void {
+  fs.mkdirSync(dataDir, { recursive: true });
+  fs.writeFileSync(checkpointsFile(), `${JSON.stringify(rows, null, 2)}\n`, "utf8");
+}
+
+/** Capture a full sandbox snapshot (memory + disks) for a project — "just in case" undo. */
+export async function checkpointProject(projectId: string, userId: string): Promise<Checkpoint> {
+  const row = loadRows()[userId];
+  if (!row?.machineId) throw new Error("no sandbox for user");
+  const safe = projectId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "project";
+  const point = await p.capturePoint(config, row.machineId, `chk-${safe}-${Date.now()}`);
+  const checkpoint: Checkpoint = { point: point.id, machineId: row.machineId, endpoint: row.endpoint, createdAt: new Date().toISOString() };
+  const rows = loadCheckpoints();
+  rows[projectId] = checkpoint;
+  saveCheckpoints(rows);
+  return checkpoint;
+}
+
+/** Restore the sandbox from a captured point: remove the old machine, fork from the point. */
+export async function restoreProject(projectId: string, userId: string): Promise<SandboxRow> {
+  const checkpoint = loadCheckpoints()[projectId];
+  if (!checkpoint) throw new Error("no checkpoint for project");
+  const row = loadRows()[userId];
+  if (!row?.machineId) throw new Error("no sandbox for user");
+
+  const old = await p.getMachine(config, row.machineId).catch(() => undefined);
+  const point = await p.getPoint(config, checkpoint.point).catch(() => undefined);
+  const disks = point?.disks ?? {};
+  // Point disks are frozen: copy each one and attach the copies.
+  const devices: Array<{ name: string; disk: string; mountAt?: string }> = [];
+  let network: string | undefined;
+  for (const device of old?.devices ?? []) {
+    if (device.kind === "net") network = device.network;
+  }
+  const safeRestore = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "user";
+  for (const [name, disk] of Object.entries(disks)) {
+    if (name === "boot") continue;
+    const copy = await p.copyDiskRetry(config, disk, `restore-${name}-${safeRestore}-${Date.now()}`);
+    const previous = old?.devices.find((device) => device.kind === "block" && device.name === name);
+    devices.push({ name, disk: copy, mountAt: previous?.kind === "block" ? previous.mountAt : undefined });
+  }
+
+  await p.stopMachine(config, row.machineId).catch(() => undefined);
+
+  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 12) || "user";
+  let machine: Awaited<ReturnType<typeof p.forkFromPoint>>;
+  try {
+    await p.removeMachine(config, row.machineId, "boot").catch(() => undefined);
+    machine = await p.forkFromPoint(config, checkpoint.point, { name: `sandbox-${safe}`, network, disks: devices });
+  } catch (error) {
+    try {
+      machine = await p.forkFromPoint(config, checkpoint.point, { name: `sandbox-${safe}`, network, disks: devices.map(({ name, disk }) => ({ name, disk })) });
+    } catch (second) {
+      await bootSandbox(userId).catch(() => undefined);
+      throw second;
+    }
+  }
+  if (row.portId) await p.releasePort(config, row.portId).catch(() => undefined);
+  const port = await p.allocatePort(
+    config,
+    process.env.SCENELAB_SANDBOX_RANGE ?? "ports",
+    { machine: machine.id, net: "eth0", port: 8080 },
+    `sandbox-${safe}`,
+  );
+  const host = ingressHost();
+  if (!host) throw new Error("no ingress host: set SCENELAB_INGRESS_PUBLIC_IP or run from cluster.toml");
+  const endpoint = `http://${host}:${port.port}`;
+
+  const rows = loadRows();
+  const updated: SandboxRow = {
+    ...row,
+    machineId: machine.id,
+    portId: port.id,
+    endpoint,
+    phase: "running",
+    updatedAt: new Date().toISOString(),
+  };
+  rows[userId] = updated;
+  saveRows(rows);
+  await configure(endpoint, userId);
+  return touch(updated);
+}
+
+export function projectCheckpoint(projectId: string): Checkpoint | undefined {
+  return loadCheckpoints()[projectId];
 }
 
 function ingressHost(): string | undefined {
@@ -206,8 +321,14 @@ async function ensureTemplate(image: string): Promise<string> {
   const existing = readTemplate();
   if (existing && existing.image === image) return existing.diskId;
   const disk = await p.diskFromImage(config, image, "sandbox-template", registryCredentials(image));
-  const row: TemplateRow = { image, diskId: disk.id, createdAt: new Date().toISOString() };
-  saveTemplate(row);
+  saveTemplate({ image, diskId: disk.id, createdAt: new Date().toISOString() });
+  // Drop template disks left behind by earlier builds of the same name.
+  const disks = await p.listDisks(config);
+  for (const item of disks) {
+    if ((item.name ?? "") === "sandbox-template" && item.id !== disk.id) {
+      await p.removeDisk(config, item.id).catch(() => undefined);
+    }
+  }
   return disk.id;
 }
 
@@ -227,7 +348,8 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
       const row = { ...existing, phase: machine.phase, updatedAt: new Date().toISOString() };
       rows[userId] = row;
       saveRows(rows);
-      return row;
+      await wakeIfHibernated(row);
+      return touch(loadRows()[userId] ?? row);
     }
   }
 
@@ -322,6 +444,52 @@ async function storePhase(row: SandboxRow, phase: string): Promise<SandboxRow> {
   return updated;
 }
 
+/** Wake a hibernated sandbox (lazy resume on request). */
+async function wakeIfHibernated(row: SandboxRow): Promise<SandboxRow> {
+  if (row.phase !== "hibernated") return row;
+  await p.wakeMachine(config, row.machineId);
+  return storePhase(row, "running");
+}
+
+/** Record that the user's sandbox was just used (for idle hibernation). */
+export function touch(row: SandboxRow): SandboxRow {
+  const rows = loadRows();
+  const updated = { ...row, lastUsedAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
+  rows[row.userId] = updated;
+  saveRows(rows);
+  return updated;
+}
+
+/** Endpoint for a user, waking the sandbox first if it was hibernated. */
+export async function ensureEndpoint(userId: string): Promise<string> {
+  const row = loadRows()[userId];
+  if (!row?.endpoint) throw new Error("no sandbox for user");
+  const awake = await wakeIfHibernated(row);
+  touch(awake);
+  return awake.endpoint!;
+}
+
+/** Hibernate sandboxes idle for longer than `idleMinutes` (default SCENELAB_IDLE_MINUTES, 15). */
+export async function hibernateIdleSandboxes(idleMinutes = Number(process.env.SCENELAB_IDLE_MINUTES ?? 15)): Promise<number> {
+  const limit = Date.now() - idleMinutes * 60_000;
+  let count = 0;
+  for (const row of Object.values(loadRows())) {
+    if (row.phase !== "running") continue;
+    const last = Date.parse(row.lastUsedAt ?? row.updatedAt);
+    if (!Number.isFinite(last) || last >= limit) continue;
+    const ok = await p.hibernateMachine(config, row.machineId).then(() => true).catch(() => false);
+    if (ok) {
+      await storePhase(row, "hibernated");
+      count += 1;
+    }
+  }
+  return count;
+}
+
+export async function requireEndpoint(userId: string): Promise<string> {
+  return ensureEndpoint(userId);
+}
+
 export async function suspendSandbox(userId: string): Promise<SandboxRow> {
   const row = loadRows()[userId];
   if (!row) throw new Error("no sandbox for user");
@@ -346,12 +514,6 @@ export async function terminateSandbox(userId: string): Promise<{ ok: true; user
   delete rows[userId];
   saveRows(rows);
   return { ok: true, userId };
-}
-
-export async function requireEndpoint(userId: string): Promise<string> {
-  const row = loadRows()[userId];
-  if (!row?.endpoint) throw new Error("no sandbox for user");
-  return row.endpoint;
 }
 
 export async function chat(userId: string, text: string): Promise<{ runId: string; conversationId: string }> {

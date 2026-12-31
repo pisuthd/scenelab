@@ -210,6 +210,8 @@ export const capturePoint = (config: AppConfig, machine: string, name: string) =
 
 export const listPoints = (config: AppConfig) => withClient(config, (client) => client.point.list());
 
+export const getPoint = (config: AppConfig, point: string) => withClient(config, (client) => client.point.get(asRef(point)));
+
 export const removePoint = (config: AppConfig, point: string) =>
   withClient(config, (client) => client.point.remove(asRef(point)));
 
