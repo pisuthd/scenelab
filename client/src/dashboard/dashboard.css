@@ -858,6 +858,23 @@
   margin-top: 13px;
 }
 
+.dash-blank-hint {
+  margin: 13px 0 0;
+  color: var(--dash-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.dash-composer textarea:disabled {
+  cursor: not-allowed;
+  opacity: 0.65;
+}
+
+.dash-composer-input .dash-iconbtn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .dash-example-label {
   color: var(--dash-muted);
   font-family: "JetBrains Mono", monospace;

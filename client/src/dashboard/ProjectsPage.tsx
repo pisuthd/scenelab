@@ -61,6 +61,7 @@ const EXAMPLES = [
 ];
 
 const STEPS = ["Creating project", "Preparing your private studio", "Loading template skills", "Planning scenes", "Opening studio"];
+const BLANK_STEPS = ["Creating project", "Preparing your private studio", "Loading template skills", "Opening studio"];
 
 interface ModelOption {
   id: string;
@@ -368,16 +369,17 @@ export default function ProjectsPage({ userId }: { userId: string }) {
   }, [templates, searchParams, templateId]);
 
   useEffect(() => {
-    if (searchParams.get("create") !== "1") return;
+    if (searchParams.get("create") !== "1" || templateId === "blank-film") return;
     window.setTimeout(() => {
       briefRef.current?.focus();
       briefRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }, 80);
-  }, [searchParams]);
+  }, [searchParams, templateId]);
 
   const selectedTemplate = templates.find((template) => template.id === templateId);
   const templateName = (id?: string) => templates.find((template) => template.id === id)?.name ?? id ?? "blank";
   const durationOptions = DURATIONS.includes(duration) ? DURATIONS : [...DURATIONS, duration].sort((a, b) => a - b);
+  const isBlankTemplate = templateId === "blank-film";
 
   const chooseTemplate = (template: Template) => {
     setTemplateId(template.id);
@@ -435,7 +437,7 @@ export default function ProjectsPage({ userId }: { userId: string }) {
 
   const runCreate = async (event?: FormEvent) => {
     event?.preventDefault();
-    if (!brief.trim() || !templateId || createBusy) return;
+    if ((!isBlankTemplate && !brief.trim()) || !templateId || createBusy) return;
     setCreateBusy(true);
     setCreateOpen(true);
     setCreateStage(0);
@@ -446,8 +448,8 @@ export default function ProjectsPage({ userId }: { userId: string }) {
     try {
       const project = await api.createProject({
         userId,
-        name: projectNameFromBrief(brief),
-        logline: brief.trim(),
+        name: isBlankTemplate ? "Untitled film" : projectNameFromBrief(brief),
+        logline: isBlankTemplate ? undefined : brief.trim(),
         templateId,
         aspectRatio: aspect,
       });
@@ -457,6 +459,11 @@ export default function ProjectsPage({ userId }: { userId: string }) {
       await api.bootSandbox(userId);
       setCreateStage(2);
       await api.sync(project.id);
+      if (isBlankTemplate) {
+        setCreateStage(3);
+        navigate(`/projects/${project.id}`);
+        return;
+      }
       setCreateStage(3);
       const template = selectedTemplate?.name ? ` using the ${selectedTemplate.name} template` : "";
       const prompt = `${brief.trim()}\n\nPlan the whole film as a ${duration}-second ${aspect.replace(":", "x")} film${template}.`;
@@ -502,11 +509,16 @@ export default function ProjectsPage({ userId }: { userId: string }) {
             <textarea
               id="brief"
               ref={briefRef}
-              value={brief}
+              value={isBlankTemplate ? "" : brief}
               onChange={(event) => setBrief(event.target.value)}
-              placeholder="micro-drama 15s: Two sisters, a secret letter, a storm"
+              placeholder={
+                isBlankTemplate
+                  ? "Blank film — no prompt needed. Start from the studio."
+                  : "micro-drama 15s: Two sisters, a secret letter, a storm"
+              }
               rows={3}
-              required
+              disabled={isBlankTemplate}
+              required={!isBlankTemplate}
             />
             <button
               type="button"
@@ -514,6 +526,7 @@ export default function ProjectsPage({ userId }: { userId: string }) {
               aria-label="Start voice input"
               aria-pressed={listening}
               onClick={toggleVoice}
+              disabled={isBlankTemplate}
             >
               <Mic size={16} />
             </button>
@@ -522,47 +535,80 @@ export default function ProjectsPage({ userId }: { userId: string }) {
 
           <div className="dash-controls">
             <TemplatePicker templates={templates} value={templateId} onChange={chooseTemplate} />
-            <div className="dash-segment" role="group" aria-label="Duration">
-              {durationOptions.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  className={duration === value ? "on" : ""}
-                  onClick={() => setDuration(value)}
-                >
-                  {value}s
-                </button>
-              ))}
-            </div>
-            <div className="dash-segment" role="group" aria-label="Aspect ratio">
-              {ASPECTS.map((item) => (
-                <button
-                  key={item.value}
-                  type="button"
-                  className={aspect === item.value ? "on" : ""}
-                  onClick={() => setAspect(item.value)}
-                >
-                  {item.label}
-                </button>
-              ))}
-            </div>
-            <ModelPicker />
-            <button type="submit" className="dash-btn dash-btn-primary dash-create" disabled={createBusy || !brief.trim() || !templateId}>
-              {createBusy ? <Loader2 size={14} className="dash-spin" /> : <Sparkles size={14} />}
-              Create &amp; plan
+            {!isBlankTemplate ? (
+              <>
+                <div className="dash-segment" role="group" aria-label="Duration">
+                  {durationOptions.map((value) => (
+                    <button
+                      key={value}
+                      type="button"
+                      className={duration === value ? "on" : ""}
+                      onClick={() => setDuration(value)}
+                    >
+                      {value}s
+                    </button>
+                  ))}
+                </div>
+                <div className="dash-segment" role="group" aria-label="Aspect ratio">
+                  {ASPECTS.map((item) => (
+                    <button
+                      key={item.value}
+                      type="button"
+                      className={aspect === item.value ? "on" : ""}
+                      onClick={() => setAspect(item.value)}
+                    >
+                      {item.label}
+                    </button>
+                  ))}
+                </div>
+                <ModelPicker />
+              </>
+            ) : (
+              <div className="dash-segment" role="group" aria-label="Aspect ratio">
+                {ASPECTS.map((item) => (
+                  <button
+                    key={item.value}
+                    type="button"
+                    className={aspect === item.value ? "on" : ""}
+                    onClick={() => setAspect(item.value)}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button
+              type="submit"
+              className="dash-btn dash-btn-primary dash-create"
+              disabled={createBusy || !templateId || (!isBlankTemplate && !brief.trim())}
+            >
+              {createBusy ? (
+                <Loader2 size={14} className="dash-spin" />
+              ) : isBlankTemplate ? (
+                <Plus size={14} />
+              ) : (
+                <Sparkles size={14} />
+              )}
+              {isBlankTemplate ? "Create blank project" : "Create & plan"}
               {!createBusy ? <ArrowRight size={14} /> : null}
             </button>
           </div>
         </form>
 
-        <div className="dash-examples">
-          <span className="dash-example-label">Try:</span>
-          {EXAMPLES.map((example) => (
-            <button key={example.label} type="button" className="dash-example" onClick={() => applyExample(example)}>
-              {example.label}
-            </button>
-          ))}
-        </div>
+        {isBlankTemplate ? (
+          <p className="dash-blank-hint">
+            Blank film starts with an empty story and the Blank Film skills loaded — you direct it from the studio.
+          </p>
+        ) : (
+          <div className="dash-examples">
+            <span className="dash-example-label">Try:</span>
+            {EXAMPLES.map((example) => (
+              <button key={example.label} type="button" className="dash-example" onClick={() => applyExample(example)}>
+                {example.label}
+              </button>
+            ))}
+          </div>
+        )}
       </section>
 
       {error ? <p className="dash-error">{error}</p> : null}
@@ -722,23 +768,36 @@ export default function ProjectsPage({ userId }: { userId: string }) {
       </section>
 
       {createOpen ? (
-        <div className="dash-transition" role="dialog" aria-modal="true" aria-label="Creating your film">
+        <div
+          className="dash-transition"
+          role="dialog"
+          aria-modal="true"
+          aria-label={isBlankTemplate ? "Creating your blank project" : "Creating your film"}
+        >
           <div className="dash-transition-card">
             <div className="dash-eyebrow">
               <span />
               Opening your studio
             </div>
-            <h2>{createError ? "Your project was created" : "Creating your film"}</h2>
+            <h2>
+              {createError
+                ? "Your project was created"
+                : isBlankTemplate
+                  ? "Creating your blank project"
+                  : "Creating your film"}
+            </h2>
             {createError ? (
               <>
                 <p className="dash-error">{createError}</p>
                 <p className="dash-transition-note">
-                  The project is safe. You can open it and retry planning from the studio chat.
+                  {isBlankTemplate
+                    ? "The project is safe. You can open it from the studio."
+                    : "The project is safe. You can open it and retry planning from the studio chat."}
                 </p>
               </>
             ) : (
               <div className="dash-steps" aria-live="polite">
-                {STEPS.map((label, index) => (
+                {(isBlankTemplate ? BLANK_STEPS : STEPS).map((label, index) => (
                   <div
                     key={label}
                     className={`dash-step ${index < createStage ? "done" : ""} ${index === createStage ? "active" : ""}`}
@@ -759,7 +818,9 @@ export default function ProjectsPage({ userId }: { userId: string }) {
             )}
             {!createError && streamText ? <p className="dash-stream">{streamText}</p> : null}
             <div className="dash-transition-foot">
-              <span className="dash-mono">{createBusy ? "Planning can take a moment" : "Ready"}</span>
+              <span className="dash-mono">
+                {createBusy ? (isBlankTemplate ? "Setting up your studio" : "Planning can take a moment") : "Ready"}
+              </span>
               {createError ? (
                 <div className="dash-transition-actions">
                   <button

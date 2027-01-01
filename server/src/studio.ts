@@ -244,7 +244,32 @@ studioRouter.patch(
   "/projects/:id",
   wrap(async (req) => {
     ownedProject(req, req.params.id);
-    return store.patchProject(req.params.id, req.body ?? {});
+    const body = req.body ?? {};
+    const patch: Partial<Project> = {};
+    if ("name" in body) {
+      const name = text(body.name);
+      if (!name || name.length > 80) throw new HttpError(400, "name must be 1-80 characters");
+      patch.name = name;
+    }
+    if ("logline" in body) patch.logline = text(body.logline);
+    if ("genre" in body) patch.genre = text(body.genre);
+    if ("style" in body) patch.style = text(body.style);
+    if ("aspectRatio" in body) {
+      const aspectRatio = text(body.aspectRatio);
+      if (!aspectRatio) throw new HttpError(400, "missing aspectRatio");
+      patch.aspectRatio = aspectRatio;
+    }
+    if ("resolution" in body) {
+      const resolution = text(body.resolution);
+      if (!resolution) throw new HttpError(400, "missing resolution");
+      patch.resolution = resolution;
+    }
+    if ("templateId" in body) {
+      const templateId = text(body.templateId);
+      if (templateId) requireTemplate(templateId);
+      patch.templateId = templateId;
+    }
+    return store.patchProject(req.params.id, patch);
   }),
 );
 

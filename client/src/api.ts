@@ -221,6 +221,10 @@ export const api = {
     style?: string;
   }) => request<Project>("/projects", { method: "POST", body: JSON.stringify(body) }),
   project: (id: string) => request<Project>(`/projects/${id}`),
+  updateProject: (
+    id: string,
+    body: Partial<Pick<Project, "name" | "logline" | "genre" | "style" | "aspectRatio" | "resolution" | "templateId">>,
+  ) => request<Project>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   stories: (id: string) => request<Story[]>(`/projects/${id}/stories`),
   addStory: (id: string, title: string) =>
     request<Story>(`/projects/${id}/stories`, { method: "POST", body: JSON.stringify({ title }) }),

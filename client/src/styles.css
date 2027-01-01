@@ -2557,6 +2557,31 @@ textarea {
 .sv-crumbs a { color: var(--sv-muted); text-decoration: none; }
 .sv-crumbs a:hover { color: #fff; }
 .sv-crumbs strong { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-crumbs strong.sv-crumb-title { display: inline-flex; align-items: center; gap: 3px; min-width: 0; overflow: visible; text-overflow: clip; }
+.sv-crumb-btn { display: inline-flex; align-items: center; gap: 4px; min-width: 0; padding: 3px 5px; margin: -3px 0; border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+.sv-crumb-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+.sv-crumb-btn span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sv-crumb-btn svg { flex: none; color: var(--sv-muted); }
+.sv-crumb-name span { max-width: 220px; }
+.sv-crumb-template { color: var(--sv-muted); }
+.sv-crumb-template span { max-width: 160px; }
+.sv-crumb-template:hover { color: #fff; }
+.sv-crumb-sep { color: rgba(255, 255, 255, 0.25); margin: 0 2px; }
+.sv-rename-form { display: grid; gap: 10px; }
+.sv-rename-form label { display: grid; gap: 6px; }
+.sv-rename-form input { width: 100%; height: 36px; padding: 0 10px; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; background: rgba(0, 0, 0, 0.3); color: #fff; font: inherit; font-size: 12px; outline: none; }
+.sv-rename-form input:focus { border-color: rgba(251, 146, 60, 0.6); }
+.sv-template-list { display: grid; gap: 6px; max-height: 330px; overflow: auto; margin-top: 4px; scrollbar-width: thin; }
+.sv-template-option { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; width: 100%; padding: 10px 12px; border: 1px solid var(--sv-line); border-radius: 12px; background: transparent; color: var(--sv-text); text-align: left; }
+.sv-template-option:hover { border-color: rgba(255, 255, 255, 0.25); }
+.sv-template-option.on { border-color: rgba(251, 146, 60, 0.5); background: linear-gradient(90deg, rgba(236, 72, 153, 0.14), rgba(251, 146, 60, 0.14)); }
+.sv-template-option-main { display: grid; gap: 3px; min-width: 0; }
+.sv-template-option-main strong { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.sv-template-option-main > span:not(.sv-template-meta) { display: -webkit-box; overflow: hidden; color: var(--sv-muted); font-size: 11px; line-height: 1.4; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.sv-template-meta { color: var(--sv-muted); font-size: 9px; letter-spacing: 0.03em; }
+.sv-template-current { padding: 1px 5px; border: 1px solid var(--sv-line); border-radius: 999px; color: var(--sv-muted); font-size: 8px; font-style: normal; font-weight: 500; letter-spacing: 0.04em; text-transform: uppercase; }
+.sv-template-check { flex: none; margin-top: 2px; color: #fdba74; }
+.sv-template-note { margin: 12px 0 0; color: var(--sv-muted); font-size: 10px; line-height: 1.5; }
 .sv-topbar-right { margin-left: auto; display: flex; align-items: center; gap: 8px; flex: none; }
 .sv-credits {
   border: 1px solid var(--sv-line);
@@ -2574,6 +2599,10 @@ textarea {
   padding: 6px 12px;
   font-size: 11px;
 }
+.sv-status-pill:hover { border-color: rgba(255, 255, 255, 0.25); }
+.sv-status-pill.on { border-color: rgba(251, 146, 60, 0.5); background: linear-gradient(90deg, rgba(236, 72, 153, 0.12), rgba(251, 146, 60, 0.12)); }
+.sv-status-pill svg { color: var(--sv-muted); transition: transform 0.15s ease; }
+.sv-status-pill svg.open { transform: rotate(180deg); }
 .sv-text-ready { color: #8ddbb5; display: inline-flex; align-items: center; }
 .sv-text-amber { color: #f3ce83; }
 .sv-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: currentColor; flex: none; }

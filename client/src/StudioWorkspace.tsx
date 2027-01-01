@@ -4,12 +4,14 @@ import { Link } from "react-router-dom";
 import {
   ArrowUp,
   Check,
+  ChevronDown,
   Copy,
   Download,
   GitFork,
   Loader2,
   Mic,
   Pause,
+  Pencil,
   Play,
   RotateCcw,
   Share2,
@@ -30,6 +32,7 @@ import {
   type Scene,
   type SessionUser,
   type Take,
+  type Template,
 } from "./api";
 
 export interface StudioMessage {
@@ -257,7 +260,13 @@ export default function StudioWorkspace({
   const [sequence, setSequence] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [dialog, setDialog] = useState<null | "render" | "restore" | "terminate" | "final" | "share">(null);
+  const [dialog, setDialog] = useState<null | "render" | "restore" | "terminate" | "final" | "share" | "rename" | "template">(null);
+  const [renameValue, setRenameValue] = useState("");
+  const [renameError, setRenameError] = useState("");
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [templatesLoading, setTemplatesLoading] = useState(false);
+  const [templateDraft, setTemplateDraft] = useState("");
+  const [templateError, setTemplateError] = useState("");
   const [finalCut, setFinalCut] = useState<{ url: string; check?: string } | null>(null);
   const [share, setShare] = useState<ProjectShare | null>(null);
   const [shareTitle, setShareTitle] = useState("");
@@ -535,6 +544,61 @@ export default function StudioWorkspace({
     return Boolean(result);
   };
 
+  const openRename = () => {
+    setRenameValue(project.name);
+    setRenameError("");
+    setDialog("rename");
+  };
+
+  const saveRename = async () => {
+    const trimmed = renameValue.trim();
+    if (!trimmed) {
+      setRenameError("Name cannot be empty");
+      return;
+    }
+    const result = await run("rename", () => api.updateProject(project.id, { name: trimmed }));
+    if (result) {
+      setDialog(null);
+      notify("Project renamed");
+    } else {
+      setRenameError("Could not rename the project. Please try again.");
+    }
+  };
+
+  const openTemplateModal = () => {
+    setTemplateDraft(project.templateId ?? "");
+    setTemplateError("");
+    setDialog("template");
+  };
+
+  useEffect(() => {
+    if (templates.length > 0) return;
+    setTemplatesLoading(true);
+    api
+      .templates()
+      .then(setTemplates)
+      .catch((cause) => setTemplateError(cause instanceof Error ? cause.message : String(cause)))
+      .finally(() => setTemplatesLoading(false));
+  }, [templates.length]);
+
+  const applyTemplate = async () => {
+    if (!templateDraft || templateDraft === project.templateId) return;
+    setTemplateError("");
+    const result = await run("template", async () => {
+      const updated = await api.updateProject(project.id, { templateId: templateDraft });
+      await api.sync(project.id);
+      return updated;
+    });
+    if (result) {
+      setDialog(null);
+      notify("Template skills swapped");
+    } else {
+      setTemplateError("Could not switch the template skills. Check the error and try again.");
+    }
+  };
+
+  const templateLabel = (id?: string) => templates.find((template) => template.id === id)?.name ?? id ?? "";
+
   const addElement = async (input: { type: Element["type"]; name: string; look: string }): Promise<boolean> => {
     if (!input.name.trim()) return false;
     const result = await run("element", () =>
@@ -701,9 +765,25 @@ export default function StudioWorkspace({
         </Link>
         <div className="sv-crumbs">
           <Link to="/">Projects /</Link>
-          <strong>
-            {project.name}
-            {project.templateId ? ` · ${project.templateId}` : ""}
+          <strong className="sv-crumb-title">
+            <button type="button" className="sv-crumb-btn sv-crumb-name" onClick={openRename} title="Rename project">
+              <span>{project.name}</span>
+              <Pencil size={11} />
+            </button>
+            {project.templateId ? (
+              <>
+                <span className="sv-crumb-sep" aria-hidden="true">·</span>
+                <button
+                  type="button"
+                  className="sv-crumb-btn sv-crumb-template"
+                  onClick={openTemplateModal}
+                  title="Change template"
+                >
+                  <span>{templateLabel(project.templateId)}</span>
+                  <ChevronDown size={11} />
+                </button>
+              </>
+            ) : null}
           </strong>
           {project.remixOf ? (
             <span className="sv-chip sv-remix-chip" title={`Remixed from ${project.remixOf.title}`}>
@@ -717,19 +797,21 @@ export default function StudioWorkspace({
           </span>
           <button
             type="button"
-            className="sv-status-pill"
+            className={`sv-status-pill ${studioOpen ? "on" : ""}`}
             onClick={() => setStudioOpen((open) => !open)}
             aria-controls="sv-studio"
+            aria-expanded={studioOpen}
+            title={
+              phase === "running" && warmBoot
+                ? `Studio ${phase} · warm start ${formatDuration(warmBoot.ms)}`
+                : `Studio ${phase}`
+            }
           >
             <span className={phase === "running" ? "sv-text-ready" : "sv-text-amber"}>
               <span className="sv-dot" />
             </span>
             <span>Studio {phase}</span>
-            {phase === "running" && warmBoot ? (
-              <span className="sv-muted">
-                · warm start <span className="mono">{formatDuration(warmBoot.ms)}</span>
-              </span>
-            ) : null}
+            <ChevronDown size={12} className={studioOpen ? "open" : ""} />
           </button>
           <button
             type="button"
@@ -744,14 +826,6 @@ export default function StudioWorkspace({
           >
             <Share2 size={14} />
             {share ? "Shared" : "Share"}
-          </button>
-          <button
-            type="button"
-            className={`sv-btn ${studioOpen ? "sv-btn-active" : ""}`}
-            onClick={() => setStudioOpen((open) => !open)}
-            aria-expanded={studioOpen}
-          >
-            Studio
           </button>
           <button type="button" className="sv-btn sv-btn-primary" onClick={() => setDialog("render")}>
             <Download size={14} />
@@ -1619,6 +1693,102 @@ export default function StudioWorkspace({
               </a>
               <button type="button" className="sv-btn sv-btn-primary" onClick={() => setDialog(null)}>
                 Close
+              </button>
+            </div>
+          </Modal>
+        ) : null}
+        {dialog === "rename" ? (
+          <Modal title="Rename project" description="This name shows on your projects list and studio top bar." onClose={() => setDialog(null)}>
+            <form
+              className="sv-rename-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void saveRename();
+              }}
+            >
+              <label>
+                <span className="sv-label">Project name</span>
+                <input
+                  autoFocus
+                  value={renameValue}
+                  maxLength={80}
+                  onChange={(event) => {
+                    setRenameValue(event.target.value);
+                    setRenameError("");
+                  }}
+                />
+              </label>
+              {renameError ? <p className="sv-error">{renameError}</p> : null}
+              <div className="sv-modal-actions">
+                <button type="button" className="sv-btn" onClick={() => setDialog(null)} disabled={busy === "rename"}>
+                  Cancel
+                </button>
+                <button type="submit" className="sv-btn sv-btn-primary" disabled={busy === "rename" || !renameValue.trim()}>
+                  {busy === "rename" ? <Loader2 size={13} className="sv-spin" /> : null}
+                  {busy === "rename" ? "Saving…" : "Save name"}
+                </button>
+              </div>
+            </form>
+          </Modal>
+        ) : null}
+        {dialog === "template" ? (
+          <Modal
+            title="Change template"
+            description="Swap the template skill pack on your studio. Your scenes, cast, references and takes stay as they are."
+            onClose={() => setDialog(null)}
+          >
+            <div className="sv-template-list" role="listbox" aria-label="Template">
+              {templatesLoading ? (
+                <p className="sv-muted sv-small"><Loader2 size={13} className="sv-spin" /> Loading templates…</p>
+              ) : templates.length === 0 ? (
+                <p className="sv-muted sv-small">No templates available.</p>
+              ) : (
+                templates.map((template) => {
+                  const selected = templateDraft === template.id;
+                  return (
+                    <button
+                      key={template.id}
+                      type="button"
+                      role="option"
+                      aria-selected={selected}
+                      className={`sv-template-option ${selected ? "on" : ""}`}
+                      onClick={() => {
+                        setTemplateDraft(template.id);
+                        setTemplateError("");
+                      }}
+                    >
+                      <span className="sv-template-option-main">
+                        <strong>
+                          {template.name}
+                          {template.id === project.templateId ? <em className="sv-template-current">current</em> : null}
+                        </strong>
+                        <span>{template.description}</span>
+                        <span className="sv-template-meta mono">
+                          {template.defaults.duration}s · {template.defaults.aspectRatio} · {template.skills.length} skills
+                        </span>
+                      </span>
+                      <span className="sv-template-check">{selected ? <Check size={14} /> : null}</span>
+                    </button>
+                  );
+                })
+              )}
+            </div>
+            {templateError ? <p className="sv-error">{templateError}</p> : null}
+            <p className="sv-template-note">
+              Switching uses Virtax copy-on-write skill disks — no restart, media disk untouched. Project settings and content stay as-is.
+            </p>
+            <div className="sv-modal-actions">
+              <button type="button" className="sv-btn" onClick={() => setDialog(null)} disabled={busy === "template"}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="sv-btn sv-btn-primary"
+                disabled={busy === "template" || !templateDraft || templateDraft === project.templateId}
+                onClick={() => void applyTemplate()}
+              >
+                {busy === "template" ? <Loader2 size={13} className="sv-spin" /> : null}
+                {busy === "template" ? "Switching…" : "Switch template"}
               </button>
             </div>
           </Modal>
