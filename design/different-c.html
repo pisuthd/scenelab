@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>SceneLab - Different (Option C)</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    body { font-family: 'Plus Jakarta Sans', system-ui, sans-serif; }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, monospace; }
+    :focus-visible { outline: 3px solid #fde047; outline-offset: 3px; }
+
+    .race-fill { width: 0; }
+    .race-status-ready { opacity: 0; transform: translateY(4px); }
+    .price { opacity: 0; transform: translateY(-18px) scale(0.96); }
+
+    .is-running .race-fill-scenelab { animation: fill-scenelab 0.8s 0.1s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+    .is-running .race-fill-typical { animation: fill-typical 9s 0.1s linear forwards; }
+    .is-running .race-status-ready { animation: show-status 0.25s 0.9s ease-out forwards; }
+    .is-running .price-higgsfield { animation: drop 0.55s 1.05s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+    .is-running .price-scenelab { animation: drop 0.55s 1.55s cubic-bezier(0.2, 0.8, 0.2, 1) forwards; }
+
+    @keyframes fill-scenelab { to { width: 100%; } }
+    @keyframes fill-typical {
+      0% { width: 0; }
+      30% { width: 15%; }
+      60% { width: 21%; }
+      100% { width: 28%; }
+    }
+    @keyframes show-status { to { opacity: 1; transform: none; } }
+    @keyframes drop { to { opacity: 1; transform: none; } }
+
+    @media (prefers-reduced-motion: reduce) {
+      .race-fill-scenelab { width: 100%; }
+      .race-fill-typical { width: 28%; }
+      .race-status-ready { opacity: 1; transform: none; }
+      .price { opacity: 1; transform: none; }
+      .is-running .race-fill-scenelab,
+      .is-running .race-fill-typical,
+      .is-running .race-status-ready,
+      .is-running .price-higgsfield,
+      .is-running .price-scenelab { animation: none; }
+    }
+  </style>
+</head>
+<body class="min-h-screen bg-[#08080f] text-white antialiased">
+  <main class="mx-auto max-w-6xl px-5 py-24 sm:py-32">
+    <section aria-labelledby="different-title">
+      <p class="mono text-xs font-semibold uppercase tracking-[0.2em] text-orange-400">04 / Different</p>
+      <h1 id="different-title" class="mt-3 max-w-2xl text-4xl font-extrabold tracking-tight sm:text-5xl">
+        Why it feels different.
+      </h1>
+      <p class="mt-4 max-w-2xl text-lg leading-8 text-white/55">
+        One comparison, shown as a race. SceneLab is already loading while the other agent is still waiting on skills and tools.
+      </p>
+
+      <div id="race" class="race is-running mt-12 grid gap-6 lg:grid-cols-[1.4fr_1fr]">
+        <div class="rounded-3xl border border-white/10 bg-[#0c0c14] p-6 sm:p-10">
+          <div class="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <p class="mono text-[11px] uppercase tracking-[0.16em] text-white/40">Agent readiness</p>
+              <h2 class="mt-2 text-xl font-bold">Start to ready</h2>
+            </div>
+            <button id="replay" type="button" class="rounded-full border border-white/20 bg-white/10 px-4 py-2 text-sm font-semibold text-white/80 transition hover:bg-white/15">
+              Replay
+            </button>
+          </div>
+
+          <div class="mt-10 space-y-9">
+            <div>
+              <div class="flex items-center justify-between gap-4">
+                <p class="font-semibold">SceneLab</p>
+                <p class="race-status-ready mono text-[11px] uppercase tracking-[0.16em] text-emerald-300">Ready</p>
+              </div>
+              <div class="mt-3 h-3.5 overflow-hidden rounded-full bg-white/10">
+                <div class="race-fill race-fill-scenelab h-full rounded-full bg-gradient-to-r from-pink-500 to-orange-400"></div>
+              </div>
+              <p class="mt-2 text-xs text-white/40">Skills, CLI and ffmpeg already loaded</p>
+            </div>
+
+            <div>
+              <div class="flex items-center justify-between gap-4">
+                <p class="font-semibold text-white/75">Typical agent</p>
+                <p class="mono text-[11px] uppercase tracking-[0.14em] text-amber-300">1+ min</p>
+              </div>
+              <div class="mt-3 h-3.5 overflow-hidden rounded-full bg-white/10">
+                <div class="race-fill race-fill-typical h-full rounded-full bg-white/35"></div>
+              </div>
+              <p class="mt-2 text-xs text-white/40">Loading skills… preparing tools…</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid content-center gap-4">
+          <div class="price price-higgsfield rounded-2xl border border-white/10 bg-white/[0.04] p-6">
+            <p class="mono text-[11px] uppercase tracking-[0.16em] text-white/35">Higgsfield</p>
+            <p class="mt-2 text-3xl font-extrabold tracking-tight text-white/35 line-through decoration-2">$11.80</p>
+            <p class="mt-1 text-xs text-white/35">30s video</p>
+          </div>
+          <div class="price price-scenelab rounded-2xl border border-pink-400/30 bg-gradient-to-br from-pink-500/15 to-orange-500/10 p-6">
+            <div class="flex items-center justify-between gap-3">
+              <p class="mono text-[11px] uppercase tracking-[0.16em] text-pink-300">SceneLab</p>
+              <span class="rounded-full border border-pink-400/30 bg-pink-500/10 px-3 py-1 text-[11px] font-semibold text-pink-200">3.3× cheaper</span>
+            </div>
+            <p class="mt-2 text-4xl font-extrabold tracking-tight">$3.54</p>
+            <p class="mt-1 text-xs text-white/40">30s video</p>
+          </div>
+        </div>
+      </div>
+
+      <p class="mt-5 text-xs text-white/30">Runs once on load. Use Replay to restart the comparison.</p>
+    </section>
+  </main>
+
+  <script>
+    const race = document.getElementById("race");
+    const replay = document.getElementById("replay");
+
+    replay.addEventListener("click", () => {
+      race.classList.remove("is-running");
+      void race.offsetWidth;
+      race.classList.add("is-running");
+    });
+  </script>
+</body>
+</html>

@@ -2,14 +2,15 @@ import { useEffect, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
 import { Brand } from "../Logo";
 import type { SessionUser } from "../api";
-import { POSTERS, TEMPLATES, type Poster } from "./data";
+import { FILLER_GRADIENTS, POSTERS, TEMPLATES, type Poster } from "./data";
 import AuthCard from "./AuthCard";
 
 function PosterCard({ poster }: { poster: Poster }) {
   return (
     <div className="poster" style={{ background: poster.gradient }}>
+      {poster.image ? <img src={poster.image} alt="" /> : null}
       <div className="shine" />
-      <span>▶ {poster.title}</span>
+      {poster.image ? <span>▶ {poster.title}</span> : null}
     </div>
   );
 }
@@ -78,48 +79,32 @@ export default function Hero({
     media.addEventListener("change", onChange);
     return () => media.removeEventListener("change", onChange);
   }, []);
-  const rowA = [...POSTERS, ...POSTERS];
-  const rowB = [...POSTERS.slice().reverse(), ...POSTERS.slice().reverse()];
+  const posterColumns = POSTERS.map((_, columnIndex) => {
+    const half: Poster[] = Array.from({ length: 5 }, (_, slot) => {
+      const imageIndex = [0, 2, 4].indexOf(slot);
+      if (imageIndex === -1) {
+        return { title: "", gradient: FILLER_GRADIENTS[(columnIndex + slot) % FILLER_GRADIENTS.length] };
+      }
+      return POSTERS[(columnIndex + imageIndex * 2) % POSTERS.length];
+    });
+    return [...half, ...half];
+  });
 
   return (
     <section className="hero-section">
       <div aria-hidden="true" className="poster-field">
         <div className="marquee">
-          <div className="marquee-col">
-            {rowA.map((poster, index) => (
-              <PosterCard key={`a-${index}`} poster={poster} />
-            ))}
-          </div>
-          <div className="marquee-col reverse">
-            {rowB.map((poster, index) => (
-              <PosterCard key={`b-${index}`} poster={poster} />
-            ))}
-          </div>
-          <div className="marquee-col">
-            {rowA.map((poster, index) => (
-              <PosterCard key={`c-${index}`} poster={poster} />
-            ))}
-          </div>
-          <div className="marquee-col reverse">
-            {rowB.map((poster, index) => (
-              <PosterCard key={`d-${index}`} poster={poster} />
-            ))}
-          </div>
-          <div className="marquee-col">
-            {rowA.map((poster, index) => (
-              <PosterCard key={`e-${index}`} poster={poster} />
-            ))}
-          </div>
-          <div className="marquee-col reverse">
-            {rowB.map((poster, index) => (
-              <PosterCard key={`f-${index}`} poster={poster} />
-            ))}
-          </div>
-          <div className="marquee-col">
-            {rowA.map((poster, index) => (
-              <PosterCard key={`g-${index}`} poster={poster} />
-            ))}
-          </div>
+          {posterColumns.map((posters, columnIndex) => (
+            <div
+              className={`marquee-col${columnIndex % 2 ? " reverse" : ""}`}
+              key={`column-${columnIndex}`}
+              style={{ animationDelay: `-${columnIndex * 3}s` }}
+            >
+              {posters.map((poster, index) => (
+                <PosterCard key={`${columnIndex}-${index}`} poster={poster} />
+              ))}
+            </div>
+          ))}
         </div>
       </div>
 

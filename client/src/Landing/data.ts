@@ -1,13 +1,55 @@
 export interface Poster {
   title: string;
   gradient: string;
+  image?: string;
 }
 
 export const POSTERS: Poster[] = [
-  { title: "K-pop teaser", gradient: "linear-gradient(135deg,#d946ef,#7e22ce,#312e81)" },
-  { title: "Product ad", gradient: "linear-gradient(135deg,#fcd34d,#f97316,#be123c)" },
-  { title: "Micro-drama", gradient: "linear-gradient(135deg,#67e8f9,#2563eb,#0f172a)" },
-  { title: "Comeback film", gradient: "linear-gradient(135deg,#f9a8d4,#f43f5e,#6b21a8)" },
+  {
+    title: "K-pop teaser",
+    gradient: "linear-gradient(135deg,#d946ef,#7e22ce,#312e81)",
+    image: "/images/poster-kpop.jpeg",
+  },
+  {
+    title: "Product ad",
+    gradient: "linear-gradient(135deg,#fcd34d,#f97316,#be123c)",
+    image: "/images/poster-product.jpeg",
+  },
+  {
+    title: "Micro-drama",
+    gradient: "linear-gradient(135deg,#67e8f9,#2563eb,#0f172a)",
+    image: "/images/poster-drama.jpeg",
+  },
+  {
+    title: "Comeback film",
+    gradient: "linear-gradient(135deg,#f9a8d4,#f43f5e,#6b21a8)",
+    image: "/images/poster-comeback.jpeg",
+  },
+  {
+    title: "Food ad",
+    gradient: "linear-gradient(135deg,#fcd34d,#b45309,#0f766e)",
+    image: "/images/poster-food.jpeg",
+  },
+  {
+    title: "Travel teaser",
+    gradient: "linear-gradient(135deg,#67e8f9,#0e7490,#1e293b)",
+    image: "/images/poster-travel.jpeg",
+  },
+  {
+    title: "Tech launch",
+    gradient: "linear-gradient(135deg,#818cf8,#4338ca,#0f172a)",
+    image: "/images/poster-tech.jpeg",
+  },
+];
+
+export const FILLER_GRADIENTS = [
+  "linear-gradient(135deg,#1e1b4b,#6d28d9,#0f172a)",
+  "linear-gradient(135deg,#7f1d1d,#f97316,#431407)",
+  "linear-gradient(135deg,#082f49,#2563eb,#164e63)",
+  "linear-gradient(135deg,#4a044e,#db2777,#1e1b4b)",
+  "linear-gradient(135deg,#422006,#d97706,#064e3b)",
+  "linear-gradient(135deg,#083344,#0891b2,#1e293b)",
+  "linear-gradient(135deg,#1e1b4b,#4f46e5,#0c4a6e)",
 ];
 
 export const TEMPLATES = [
@@ -72,10 +114,21 @@ export const TEMPLATE_CARDS: TemplateCard[] = [
 ];
 
 export const DIFFERENTIATORS = [
-  { title: "Try 3 versions side by side", body: "Generate three takes of a scene and pick the keeper." },
-  { title: "Undo to any approved cut", body: "Every approval is a checkpoint you can roll back to." },
-  { title: "Your footage stays private", body: "Each project is its own private studio computer." },
-  { title: "Never pay twice for a render", body: "Reuses are cached, so re-cuts don't recharge you." },
+  {
+    label: "01 / Consistency",
+    title: "Consistent characters.",
+    body: "Your cast keeps the same face, wardrobe and props across scenes, takes and re-cuts.",
+  },
+  {
+    label: "02 / Remix",
+    title: "One-click remix.",
+    body: "Fork a whole project into a new version without rebuilding the timeline.",
+  },
+  {
+    label: "03 / Privacy",
+    title: "A private studio that remembers.",
+    body: "Each project gets its own private studio computer that keeps your footage, approvals and context.",
+  },
 ];
 
 export interface ModelGroup {
@@ -88,6 +141,7 @@ export const MODEL_GROUPS: ModelGroup[] = [
     kind: "Image",
     models: [
       { name: "Nano Banana 3", price: "$0.0336" },
+      { name: "Seedream 5.5", price: "$0.035" },
       { name: "Muse Image 2", price: "$0.01" },
       { name: "FLUX-3.1", price: "$0.015" },
     ],
@@ -95,6 +149,7 @@ export const MODEL_GROUPS: ModelGroup[] = [
   {
     kind: "Video",
     models: [
+      { name: "Seedance 2.6 Flash", price: "$0.16/s" },
       { name: "HappyWan", price: "$0.10/s" },
       { name: "Muse Video 2", price: "$0.08/s" },
       { name: "MAGI-2", price: "$0.08/s" },
