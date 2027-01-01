@@ -2056,7 +2056,6 @@ export default function StudioWorkspace({
       {deleteOpen ? (
         <DeleteProjectModal
           project={{ id: project.id, name: project.name }}
-          requireTyping={scenes.length > 0}
           onClose={() => setDeleteOpen(false)}
           onDeleted={() => navigate("/", { replace: true })}
         />

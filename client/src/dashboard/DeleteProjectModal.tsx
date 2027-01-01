@@ -5,16 +5,13 @@ import { api } from "../api";
 
 export default function DeleteProjectModal({
   project,
-  requireTyping = false,
   onClose,
   onDeleted,
 }: {
   project: { id: string; name: string };
-  requireTyping?: boolean;
   onClose: () => void;
   onDeleted?: () => void;
 }) {
-  const [typed, setTyped] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -26,7 +23,7 @@ export default function DeleteProjectModal({
     return () => document.removeEventListener("keydown", onKey);
   }, [busy, onClose]);
 
-  const canDelete = !busy && (!requireTyping || typed.trim() === project.name.trim());
+  const canDelete = !busy;
 
   const remove = async () => {
     if (!canDelete) return;
@@ -75,22 +72,6 @@ export default function DeleteProjectModal({
             This permanently deletes <strong>{project.name}</strong> — its scenes, takes, references and cut. Your
             studio media disk and other projects stay.
           </p>
-          {requireTyping ? (
-            <label>
-              <span>
-                Type <strong>{project.name}</strong> to confirm
-              </span>
-              <input
-                autoFocus
-                value={typed}
-                onChange={(event) => setTyped(event.target.value)}
-                placeholder={project.name}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void remove();
-                }}
-              />
-            </label>
-          ) : null}
           {error ? <p className="dash-error">{error}</p> : null}
           <div className="dash-modal-actions">
             <button type="button" className="dash-btn" onClick={onClose} disabled={busy}>
