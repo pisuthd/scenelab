@@ -3,6 +3,7 @@ import { Trash2 } from "lucide-react";
 import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import Landing from "./Landing";
 import PublicSharePage from "./PublicSharePage";
+import StatusPage from "./StatusPage";
 import StudioWorkspace from "./StudioWorkspace";
 import StudioShell from "./studio/StudioShell";
 import { DashboardLayout } from "./dashboard/DashboardShell";
@@ -127,6 +128,9 @@ export default function App() {
         </div>
       </div>
     );
+  }
+  if (location.pathname === "/status") {
+    return <StatusPage />;
   }
   if (!user) {
     const shareMatch = location.pathname.match(/^\/share\/([^/]+)/);

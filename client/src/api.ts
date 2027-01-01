@@ -19,6 +19,7 @@ export interface Project {
   templateId?: string;
   createdAt: string;
   updatedAt: string;
+  coverRef?: string;
   remixOf?: { shareId: string; title: string; creator: string };
 }
 
@@ -172,6 +173,31 @@ export interface Overview {
   ports: unknown[];
 }
 
+export interface SystemStatus {
+  status: "operational" | "degraded" | "outage";
+  checkedAt: string;
+  services: Array<{ id: string; label: string; ok: boolean }>;
+  cluster: {
+    machines: { total: number; running: number; paused: number; hibernated: number; stopped: number };
+    workers: number;
+    disks: { total: number; ready: number };
+    points: number;
+    networks: number;
+    hosts: number;
+    ports: number;
+    cpus: { total: number; running: number };
+    memoryBytes: { total: number; running: number };
+  };
+  studios: { total: number; running: number; paused: number; hibernated: number; stopped: number };
+  performance: Record<string, { latestMs: number | null; avgMs: number | null; samples: number }>;
+  platform: {
+    region: string;
+    clusterName: string;
+    idleMinutes: number;
+    sandbox: { vcpu: number; memoryMiB: number; mediaDiskGiB: number };
+  };
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`/api${path}`, {
     ...init,
@@ -282,6 +308,7 @@ export const api = {
     request<ProjectShare>(`/shares/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
   unshare: (id: string) => request<{ ok: boolean }>(`/shares/${encodeURIComponent(id)}`, { method: "DELETE" }),
   overview: () => request<Overview>("/overview"),
+  status: () => request<SystemStatus>("/status"),
   timings: () => request<Array<{ at: string; kind: string; ms: number; [key: string]: unknown }>>("/timings"),
   authMe: () => request<SessionUser>("/auth/me"),
   updateName: (name: string) =>

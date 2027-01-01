@@ -20,6 +20,19 @@ export const TEMPLATE_GRADIENTS: Record<string, string> = {
   "blank-film": "radial-gradient(circle at 30% 18%, rgba(255,255,255,.24), transparent 36%), linear-gradient(135deg,#d6d3d1 0%,#78716c 55%,#1c1917 100%)",
 };
 
+export const TEMPLATE_IMAGES: Record<string, string> = {
+  "micro-drama": "/images/micro-drama.jpg",
+  "product-promo-video": "/images/product-promo.jpg",
+  "happywan-kpop": "/images/kpop-choreographer.jpg",
+  "script-to-video": "/images/poster-comeback.jpeg",
+  "happywan-fashion-ad": "/images/poster-kpop.jpeg",
+};
+
+export function templateImage(templateId?: string | null): string | undefined {
+  if (!templateId) return undefined;
+  return TEMPLATE_IMAGES[templateId];
+}
+
 export const ELEMENT_GRADIENTS: Record<string, string> = {
   character: ART_GRADIENTS[3],
   location: ART_GRADIENTS[7],

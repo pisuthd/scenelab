@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+
 export default function Footer() {
   return (
     <footer className="landing-footer-wrap">
@@ -9,9 +11,14 @@ export default function Footer() {
           </a>{" "}
           microVMs
         </span>
-        <a href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer" className="mono">
-          GitHub
-        </a>
+        <span className="landing-footer-links">
+          <Link to="/status" className="mono">
+            System Status
+          </Link>
+          <a href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer" className="mono">
+            GitHub
+          </a>
+        </span>
       </div>
     </footer>
   );

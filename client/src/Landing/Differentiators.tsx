@@ -10,7 +10,7 @@ export default function Differentiators() {
         <article className="diff-stat diff-stat-neutral">
           <p className="mono diff-stat-label">Cost per 30s video</p>
           <p className="diff-stat-value">
-            3.3<span className="diff-accent-neutral">×</span> cheaper.
+            <span className="diff-accent-neutral">3.3×</span> cheaper.
           </p>
           <p className="diff-stat-body">
             A 30s video costs <strong>$3.54</strong> on SceneLab, compared with{" "}

@@ -195,7 +195,17 @@ studioRouter.get(
   wrap(async (req) => {
     const userId = sessionUserId(req);
     const remixes = remixInfoForUser(userId);
-    return store.listProjects(userId).map((project) => ({ ...project, remixOf: remixes[project.id] }));
+    const covers = new Map<string, string>();
+    for (const element of store.snapshot().elements) {
+      if (!element.projectId || covers.has(element.projectId)) continue;
+      const ref = element.refs?.find((value) => Boolean(value?.trim()));
+      if (ref) covers.set(element.projectId, ref);
+    }
+    return store.listProjects(userId).map((project) => ({
+      ...project,
+      remixOf: remixes[project.id],
+      coverRef: covers.get(project.id),
+    }));
   }),
 );
 

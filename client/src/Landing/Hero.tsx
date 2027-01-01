@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
+import { Link } from "react-router-dom";
 import { Brand } from "../Logo";
 import type { SessionUser } from "../api";
 import { FILLER_GRADIENTS, POSTERS, TEMPLATES, type Poster } from "./data";
@@ -138,6 +139,9 @@ export default function Hero({
             {moreOpen ? (
               <div className="more-menu" onMouseDown={(event) => event.preventDefault()}>
                 <a href="#faq">FAQ</a>
+                <Link to="/status" onClick={() => setMoreOpen(false)}>
+                  System Status
+                </Link>
                 <a href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer">
                   GitHub
                 </a>
@@ -173,6 +177,9 @@ export default function Hero({
             <a className="navlink" href="#faq" onClick={closeMenu}>
               FAQ
             </a>
+            <Link className="navlink" to="/status" onClick={closeMenu}>
+              System Status
+            </Link>
             <a className="navlink" href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer">
               GitHub
             </a>

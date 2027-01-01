@@ -108,30 +108,144 @@ function withOverviewDeadline<T>(promise: Promise<T>, ms = 3000): Promise<T> {
   });
 }
 
+interface OverviewPayload {
+  machines: Array<Record<string, unknown>>;
+  disks: Array<Record<string, unknown>>;
+  points: unknown[];
+  networks: unknown[];
+  hosts: unknown[];
+  ports: unknown[];
+  unavailable?: boolean;
+}
+
+async function collectOverview(): Promise<OverviewPayload> {
+  const calls: Array<Promise<unknown>> = [
+    p.listMachines(config),
+    p.listDisks(config),
+    p.listPoints(config),
+    p.listNetworks(config),
+    p.listHosts(config),
+    p.listPorts(config),
+  ];
+  const results = await Promise.allSettled(calls.map((call) => withOverviewDeadline(call)));
+  const pick = <T>(index: number): T[] =>
+    results[index]?.status === "fulfilled" ? (results[index].value as T[]) : [];
+  const unavailable = results.some((result) => result.status === "rejected");
+  return {
+    machines: pick<Record<string, unknown>>(0),
+    disks: pick<Record<string, unknown>>(1),
+    points: pick(2),
+    networks: pick(3),
+    hosts: pick(4),
+    ports: pick(5),
+    ...(unavailable ? { unavailable: true } : {}),
+  };
+}
+
 api.get(
   "/overview",
   wrap(async (req) => {
     if (!currentUser(req)) requireAdmin(req);
-    const calls: Array<Promise<unknown>> = [
-      p.listMachines(config),
-      p.listDisks(config),
-      p.listPoints(config),
-      p.listNetworks(config),
-      p.listHosts(config),
-      p.listPorts(config),
+    return collectOverview();
+  }),
+);
+
+function summarizeTimings(): Record<string, { latestMs: number | null; avgMs: number | null; samples: number }> {
+  const rows = listTimings(200);
+  const result: Record<string, { latestMs: number | null; avgMs: number | null; samples: number }> = {};
+  for (const kind of ["boot", "skill", "chat", "plan"]) {
+    const matches = rows.filter((row) => row.kind === kind && Number.isFinite(row.ms));
+    const total = matches.reduce((sum, row) => sum + row.ms, 0);
+    result[kind] = {
+      latestMs: matches[0]?.ms ?? null,
+      avgMs: matches.length ? Math.round(total / matches.length) : null,
+      samples: matches.length,
+    };
+  }
+  return result;
+}
+
+api.get(
+  "/status",
+  wrap(async () => {
+    const checkedAt = new Date().toISOString();
+    const overview = await collectOverview();
+    let sandboxes: Array<{ phase?: string }> = [];
+    let studiosOk = true;
+    try {
+      sandboxes = await sb.listSandboxes();
+    } catch {
+      studiosOk = false;
+    }
+    const machines = overview.machines ?? [];
+    const disks = overview.disks ?? [];
+    const machinePhases = { total: machines.length, running: 0, paused: 0, hibernated: 0, stopped: 0 };
+    const cpus = { total: 0, running: 0 };
+    const memoryBytes = { total: 0, running: 0 };
+    const workers = new Set<string>();
+    for (const raw of machines) {
+      const machine = raw as {
+        phase?: unknown;
+        on?: unknown;
+        cpus?: unknown;
+        memory?: unknown;
+        shape?: { cpus?: unknown; memory?: unknown };
+      };
+      const node = String(machine.on ?? "").trim();
+      if (node) workers.add(node);
+      const phase = String(machine.phase ?? "");
+      if (phase === "running") machinePhases.running += 1;
+      else if (phase === "paused") machinePhases.paused += 1;
+      else if (phase === "hibernated") machinePhases.hibernated += 1;
+      else if (phase === "stopped") machinePhases.stopped += 1;
+      const cpuCount = Number(machine.cpus ?? machine.shape?.cpus ?? 0) || 0;
+      const memoryCount = Number(machine.memory ?? machine.shape?.memory ?? 0) || 0;
+      cpus.total += cpuCount;
+      memoryBytes.total += memoryCount;
+      if (phase === "running") {
+        cpus.running += cpuCount;
+        memoryBytes.running += memoryCount;
+      }
+    }
+    const studioPhases = { total: sandboxes.length, running: 0, paused: 0, hibernated: 0, stopped: 0 };
+    for (const row of sandboxes) {
+      const phase = String(row.phase ?? "");
+      if (phase === "running") studioPhases.running += 1;
+      else if (phase === "paused") studioPhases.paused += 1;
+      else if (phase === "hibernated") studioPhases.hibernated += 1;
+      else if (phase === "stopped") studioPhases.stopped += 1;
+    }
+    const services = [
+      { id: "api", label: "API", ok: true },
+      { id: "cluster", label: "Cluster control", ok: !overview.unavailable },
+      { id: "studios", label: "Studio runtime", ok: studiosOk },
     ];
-    const results = await Promise.allSettled(calls.map((call) => withOverviewDeadline(call)));
-    const pick = <T>(index: number): T[] =>
-      results[index]?.status === "fulfilled" ? (results[index].value as T[]) : [];
-    const unavailable = results.some((result) => result.status === "rejected");
     return {
-      machines: pick(0),
-      disks: pick(1),
-      points: pick(2),
-      networks: pick(3),
-      hosts: pick(4),
-      ports: pick(5),
-      ...(unavailable ? { unavailable: true } : {}),
+      status: services.every((service) => service.ok) ? "operational" : "degraded",
+      checkedAt,
+      services,
+      cluster: {
+        machines: machinePhases,
+        workers: workers.size,
+        disks: { total: disks.length, ready: disks.filter((disk) => disk.ready === true).length },
+        points: overview.points.length,
+        networks: overview.networks.length,
+        hosts: overview.hosts.length,
+        ports: overview.ports.length,
+        cpus,
+        memoryBytes,
+      },
+      studios: studioPhases,
+      performance: summarizeTimings(),
+      platform: {
+        region: config.region,
+        clusterName: config.clusterName,
+        idleMinutes: (() => {
+          const raw = Number(process.env.SCENELAB_IDLE_MINUTES ?? 15);
+          return Number.isFinite(raw) && raw > 0 ? Math.round(raw) : 15;
+        })(),
+        sandbox: { vcpu: 1, memoryMiB: 512, mediaDiskGiB: 1 },
+      },
     };
   }),
 );

@@ -1,19 +1,23 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ArrowRight,
+  Check,
+  ChevronDown,
   Clapperboard,
   Clock,
   LayoutGrid,
   List,
   Loader2,
+  Lock,
   Mic,
   Plus,
   Search,
   Sparkles,
 } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, type Project, type Template } from "../api";
-import { projectGradient, projectTitle, sortTemplates, templateGradient, updatedLabel } from "./visuals";
+import { api, assetUrl, type Project, type Template } from "../api";
+import { projectGradient, projectTitle, sortTemplates, templateGradient, templateImage, updatedLabel } from "./visuals";
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -58,6 +62,102 @@ const EXAMPLES = [
 
 const STEPS = ["Creating project", "Preparing your private studio", "Loading template skills", "Planning scenes", "Opening studio"];
 
+interface ModelOption {
+  id: string;
+  name: string;
+  badge?: string;
+  price?: string;
+  disabled?: boolean;
+}
+
+const MODELS: ModelOption[] = [
+  { id: "muse-ember-1.1", name: "Muse Ember 1.1", badge: "Free Limited" },
+  { id: "gemini-helium", name: "Gemini Helium", price: "$1.50/M", disabled: true },
+  { id: "gpt-6.2-sol", name: "GPT-6.2 Sol", price: "$2.00/M", disabled: true },
+  { id: "claude-sonnet-5.6", name: "Claude Sonnet 5.6", price: "$2.00/M", disabled: true },
+];
+
+function ModelPicker() {
+  const [open, setOpen] = useState(false);
+  const [selected, setSelected] = useState(MODELS[0].id);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
+  const current = MODELS.find((model) => model.id === selected) ?? MODELS[0];
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="dash-model-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className="dash-model-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <span className="dash-model-name">{current.name}</span>
+        {current.badge ? <span className="dash-model-badge">{current.badge}</span> : null}
+        <ChevronDown size={13} className={open ? "open" : ""} />
+      </button>
+      <AnimatePresence>
+        {open ? (
+          <motion.div
+            className="dash-model-menu"
+            role="listbox"
+            aria-label="AI model"
+            initial={reduceMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: 4, scale: 0.98 }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.16, ease: "easeOut" }}
+          >
+            {MODELS.map((model) => {
+              const active = model.id === selected;
+              return (
+                <button
+                  key={model.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  disabled={model.disabled}
+                  className={`dash-model-option ${active ? "active" : ""}`}
+                  onClick={() => {
+                    if (model.disabled) return;
+                    setSelected(model.id);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="dash-model-option-main">
+                    <strong>{model.name}</strong>
+                    {model.badge ? <span className="dash-model-badge">{model.badge}</span> : null}
+                  </span>
+                  <span className="dash-model-option-side">
+                    {model.price ? <span className="dash-model-price">{model.price}</span> : null}
+                    {model.disabled ? <Lock size={11} /> : active ? <Check size={13} /> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 function projectNameFromBrief(brief: string): string {
   return projectTitle(brief);
 }
@@ -87,6 +187,116 @@ function streamPlan(projectId: string, runId: string, onChunk?: (text: string) =
     };
     source.onerror = finish;
   });
+}
+
+function projectCoverSources(project: Project): string[] {
+  const sources: string[] = [];
+  const ref = project.coverRef?.trim();
+  if (ref) sources.push(/^https?:\/\//.test(ref) ? ref : assetUrl(project.id, ref));
+  const template = templateImage(project.templateId);
+  if (template) sources.push(template);
+  return sources;
+}
+
+function ProjectCover({ project }: { project: Project }) {
+  const sources = projectCoverSources(project);
+  const [index, setIndex] = useState(0);
+  const src = sources[index];
+  return (
+    <>
+      {src ? (
+        <img src={src} alt="" loading="lazy" decoding="async" onError={() => setIndex((value) => value + 1)} />
+      ) : (
+        <span className="dash-cover-glyph" aria-hidden="true">
+          {project.name.charAt(0).toUpperCase()}
+        </span>
+      )}
+      <span className="dash-cover-grain" aria-hidden="true" />
+    </>
+  );
+}
+
+function TemplatePicker({
+  templates,
+  value,
+  onChange,
+}: {
+  templates: Template[];
+  value: string;
+  onChange: (template: Template) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const reduceMotion = useReducedMotion();
+  const current = templates.find((template) => template.id === value);
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(event.target as Node)) setOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="dash-model-wrap dash-template-picker-wrap" ref={wrapRef}>
+      <button
+        type="button"
+        className="dash-model-btn"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        onClick={() => setOpen((currentOpen) => !currentOpen)}
+      >
+        <span className="dash-model-name">{current?.name ?? "Choose template"}</span>
+        <ChevronDown size={13} className={open ? "open" : ""} />
+      </button>
+      <AnimatePresence>
+        {open ? (
+          <motion.div
+            className="dash-model-menu"
+            role="listbox"
+            aria-label="Template"
+            initial={reduceMotion ? false : { opacity: 0, y: 6, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={reduceMotion ? undefined : { opacity: 0, y: 4, scale: 0.98 }}
+            transition={reduceMotion ? { duration: 0 } : { duration: 0.16, ease: "easeOut" }}
+          >
+            {templates.map((template) => {
+              const active = template.id === value;
+              return (
+                <button
+                  key={template.id}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={`dash-model-option ${active ? "active" : ""}`}
+                  onClick={() => {
+                    onChange(template);
+                    setOpen(false);
+                  }}
+                >
+                  <span className="dash-model-option-main">
+                    <strong>{template.name}</strong>
+                  </span>
+                  <span className="dash-model-option-side">
+                    {active ? <Check size={13} /> : null}
+                  </span>
+                </button>
+              );
+            })}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
 }
 
 export default function ProjectsPage({ userId }: { userId: string }) {
@@ -311,16 +521,7 @@ export default function ProjectsPage({ userId }: { userId: string }) {
           {listening ? <p className="dash-listening">Listening... click the microphone to finish.</p> : null}
 
           <div className="dash-controls">
-            <label className="dash-select">
-              <span className="dash-sr-only">Template</span>
-              <select value={templateId} onChange={(event) => chooseTemplate(templates.find((row) => row.id === event.target.value)!)}>
-                {templates.map((template) => (
-                  <option key={template.id} value={template.id}>
-                    {template.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <TemplatePicker templates={templates} value={templateId} onChange={chooseTemplate} />
             <div className="dash-segment" role="group" aria-label="Duration">
               {durationOptions.map((value) => (
                 <button
@@ -345,6 +546,7 @@ export default function ProjectsPage({ userId }: { userId: string }) {
                 </button>
               ))}
             </div>
+            <ModelPicker />
             <button type="submit" className="dash-btn dash-btn-primary dash-create" disabled={createBusy || !brief.trim() || !templateId}>
               {createBusy ? <Loader2 size={14} className="dash-spin" /> : <Sparkles size={14} />}
               Create &amp; plan
@@ -376,7 +578,9 @@ export default function ProjectsPage({ userId }: { userId: string }) {
           </Link>
         </div>
         <div className="dash-template-rail">
-          {templates.slice(0, 5).map((template) => (
+          {templates.slice(0, 5).map((template) => {
+            const image = templateImage(template.id);
+            return (
             <button
               key={template.id}
               type="button"
@@ -384,14 +588,19 @@ export default function ProjectsPage({ userId }: { userId: string }) {
               onClick={() => chooseTemplate(template)}
             >
               <span className="dash-template-mini-art" style={{ background: templateGradient(template.id) }}>
-                <i aria-hidden="true">{template.name.charAt(0)}</i>
+                {image ? (
+                  <img src={image} alt="" loading="lazy" decoding="async" />
+                ) : (
+                  <i aria-hidden="true">{template.name.charAt(0)}</i>
+                )}
               </span>
               <span className="dash-template-mini-body">
                 <strong>{template.name}</strong>
                 <span>{template.description}</span>
               </span>
             </button>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -482,10 +691,7 @@ export default function ProjectsPage({ userId }: { userId: string }) {
             {filtered.map((project) => (
               <Link to={`/projects/${project.id}`} className="dash-project" key={project.id}>
                 <span className="dash-project-cover" style={{ background: projectGradient(project.templateId, project.id) }}>
-                  <span className="dash-cover-glyph" aria-hidden="true">
-                    {project.name.charAt(0).toUpperCase()}
-                  </span>
-                  <span className="dash-cover-grain" aria-hidden="true" />
+                  <ProjectCover project={project} />
                   <span className="dash-project-template">{templateName(project.templateId)}</span>
                   <span className="dash-project-status">{project.remixOf ? "Remix" : "Draft"}</span>
                 </span>

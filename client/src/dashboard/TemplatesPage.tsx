@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { ArrowRight, Layers, Loader2, Search, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, type Template } from "../api";
-import { sortTemplates, templateGradient } from "./visuals";
+import { sortTemplates, templateGradient, templateImage } from "./visuals";
 
 export default function TemplatesPage() {
   const navigate = useNavigate();
@@ -64,12 +64,21 @@ export default function TemplatesPage() {
         </div>
       ) : (
         <div className="dash-template-grid">
-          {filtered.map((template, index) => (
+          {filtered.map((template, index) => {
+            const image = templateImage(template.id);
+            return (
             <article className="dash-template-card" key={template.id}>
-              <div className="dash-template-cover" style={{ background: templateGradient(template.id, `${template.id}-${index}`) }}>
-                <span className="dash-template-glyph" aria-hidden="true">
-                  {template.name.charAt(0)}
-                </span>
+              <div
+                className={`dash-template-cover ${image ? "has-image" : ""}`}
+                style={{ background: templateGradient(template.id, `${template.id}-${index}`) }}
+              >
+                {image ? (
+                  <img src={image} alt="" loading="lazy" decoding="async" />
+                ) : (
+                  <span className="dash-template-glyph" aria-hidden="true">
+                    {template.name.charAt(0)}
+                  </span>
+                )}
                 <span className="dash-template-index mono">{String(index + 1).padStart(2, "0")}</span>
                 <span className="dash-template-badge">
                   <Sparkles size={12} />
@@ -101,7 +110,8 @@ export default function TemplatesPage() {
                 </button>
               </div>
             </article>
-          ))}
+            );
+          })}
         </div>
       )}
     </>
