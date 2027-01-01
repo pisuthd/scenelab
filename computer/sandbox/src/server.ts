@@ -163,6 +163,9 @@ async function runAgent(run: Run, text: string, conversationId: string, sceneId?
         publish(run, "error", { error: piece.error });
         return;
       }
+      if (piece.status) publish(run, "status", { text: piece.status });
+      if (piece.toolStart) publish(run, "tool_start", { tool: piece.toolStart });
+      if (piece.toolResult) publish(run, "tool_result", { tool: piece.toolResult });
       if (piece.chunk) {
         answer += piece.chunk;
         publish(run, "chunk", { text: piece.chunk });

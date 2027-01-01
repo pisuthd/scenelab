@@ -1,10 +1,21 @@
-export type RunKind = "chunk" | "done" | "error";
+export type RunKind = "chunk" | "status" | "tool_start" | "tool_result" | "done" | "error";
+
+export interface ToolProgress {
+  id: string;
+  name: string;
+  label: string;
+  summary?: string;
+  ok?: boolean;
+  error?: string;
+  ms?: number;
+}
 
 export interface RunEvent {
   at: number;
   kind: RunKind;
   text?: string;
   error?: string;
+  tool?: ToolProgress;
 }
 
 export interface Run {

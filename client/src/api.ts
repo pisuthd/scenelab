@@ -226,6 +226,7 @@ export const api = {
     id: string,
     body: Partial<Pick<Project, "name" | "logline" | "genre" | "style" | "aspectRatio" | "resolution" | "templateId">>,
   ) => request<Project>(`/projects/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteProject: (id: string) => request<{ ok: boolean }>(`/projects/${id}`, { method: "DELETE" }),
   stories: (id: string) => request<Story[]>(`/projects/${id}/stories`),
   addStory: (id: string, title: string) =>
     request<Story>(`/projects/${id}/stories`, { method: "POST", body: JSON.stringify({ title }) }),

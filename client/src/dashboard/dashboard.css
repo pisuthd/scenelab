@@ -1224,6 +1224,23 @@
   color: #fdba74;
 }
 
+.dash-project-shell { position: relative; display: flex; min-width: 0; }
+.dash-project-shell > .dash-project { flex: 1; min-width: 0; }
+.dash-project-menu-btn { position: absolute; top: 8px; right: 8px; z-index: 3; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.15); border-radius: 8px; background: rgba(8, 8, 15, 0.7); color: #fff; opacity: 0.85; backdrop-filter: blur(6px); }
+.dash-project-menu-btn:hover,
+.dash-project-menu-btn:focus-visible { opacity: 1; border-color: rgba(251, 146, 60, 0.5); }
+.dash-project-menu { position: absolute; top: 38px; right: 8px; z-index: 20; display: grid; gap: 2px; min-width: 150px; padding: 4px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 10px; background: #19171d; box-shadow: 0 16px 40px rgba(0, 0, 0, 0.55); }
+.dash-project-menu button { display: flex; align-items: center; gap: 7px; width: 100%; height: 30px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--dash-text); font-size: 11px; text-align: left; }
+.dash-project-menu button:hover { background: rgba(255, 255, 255, 0.06); }
+.dash-project-menu button.danger { color: #ff9d9d; }
+.dash-project-menu button.danger:hover { background: rgba(239, 68, 68, 0.12); }
+.dash-delete-head { display: flex; align-items: center; gap: 9px; }
+.dash-delete-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: rgba(239, 68, 68, 0.12); color: #ff9d9d; }
+.dash-delete-head h2 { margin: 0; }
+.dash-delete-modal > p strong { color: var(--dash-text); }
+.dash-btn-danger-solid { border-color: transparent; background: #dc2626; color: #fff; }
+.dash-btn-danger-solid:hover:not(:disabled) { border-color: transparent; background: #ef4444; }
+
 /* Templates and community pages */
 .dash-page-head {
   display: flex;

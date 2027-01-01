@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Link } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   ArrowUp,
   Check,
@@ -10,6 +12,9 @@ import {
   Loader2,
   Lock,
   Mic,
+  MoreHorizontal,
+  PanelRightClose,
+  PanelRightOpen,
   Pause,
   Pencil,
   Play,
@@ -22,6 +27,7 @@ import {
 import MentionTextarea from "./MentionTextarea";
 import Logo from "./Logo";
 import CastLocationsPanel from "./studio/CastLocationsPanel";
+import DeleteProjectModal from "./dashboard/DeleteProjectModal";
 import { sceneGradient } from "./dashboard/visuals";
 import { DEFAULT_VIDEO_MODEL, VIDEO_MODELS } from "./models";
 import {
@@ -36,9 +42,21 @@ import {
   type Template,
 } from "./api";
 
+export interface StudioToolStep {
+  id: string;
+  name: string;
+  label: string;
+  summary?: string;
+  status: "running" | "ok" | "error";
+  error?: string;
+  ms?: number;
+}
+
 export interface StudioMessage {
   role: "user" | "assistant";
   text: string;
+  status?: string;
+  tools?: StudioToolStep[];
 }
 
 export interface StudioWorkspaceProps {
@@ -174,55 +192,6 @@ function Modal({
   );
 }
 
-function MessageBody({ text }: { text: string }) {
-  const lines = text.split("\n");
-  const blocks: ReactNode[] = [];
-  let table: string[][] | null = null;
-  let listKey = 0;
-  const flushTable = () => {
-    if (!table) return;
-    const rows = table;
-    table = null;
-    blocks.push(
-      <div className="sv-plan-wrap" key={`t-${listKey++}`}>
-        <table className="sv-plan">
-          <tbody>
-            {rows.map((cells, rowIndex) => (
-              <tr key={rowIndex}>
-                {cells.map((cell, cellIndex) => (
-                  <td key={cellIndex}>{cell}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>,
-    );
-  };
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
-    if (line.startsWith("|") && line.endsWith("|")) {
-      const cells = line
-        .slice(1, -1)
-        .split("|")
-        .map((cell) => cell.trim());
-      if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue;
-      table = table ?? [];
-      table.push(cells);
-      continue;
-    }
-    flushTable();
-    if (!line) continue;
-    blocks.push(
-      <p className="sv-msg-p" key={`p-${listKey++}`}>
-        {rawLine}
-      </p>,
-    );
-  }
-  flushTable();
-  return <>{blocks}</>;
-}
-
 function formatEvent(raw: string): { time: string; kind: string; detail: string } {
   const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
   try {
@@ -262,9 +231,13 @@ export default function StudioWorkspace({
   onSendChat,
   run,
 }: StudioWorkspaceProps) {
+  const navigate = useNavigate();
   const [collapsed, setCollapsed] = useState(false);
+  const [projectMenuOpen, setProjectMenuOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
   const [scope, setScope] = useState<"scene" | "film">("scene");
   const [centerTab, setCenterTab] = useState<"preview" | "takes">("preview");
+  const [chatCollapsed, setChatCollapsed] = useState(false);
   const [takeModel, setTakeModel] = useState(DEFAULT_VIDEO_MODEL);
   const [playing, setPlaying] = useState(false);
   const [playProgress, setPlayProgress] = useState(0);
@@ -555,6 +528,22 @@ export default function StudioWorkspace({
     return Boolean(result);
   };
 
+  useEffect(() => {
+    if (!projectMenuOpen) return;
+    const onPointer = (event: MouseEvent) => {
+      if (!(event.target as HTMLElement | null)?.closest(".sv-project-menu-wrap")) setProjectMenuOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setProjectMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [projectMenuOpen]);
+
   const openRename = () => {
     setRenameValue(project.name);
     setRenameError("");
@@ -798,6 +787,43 @@ export default function StudioWorkspace({
                 </button>
               </>
             ) : null}
+            <span className="sv-project-menu-wrap">
+              <button
+                type="button"
+                className="sv-crumb-menu-btn"
+                aria-label="Project actions"
+                aria-expanded={projectMenuOpen}
+                title="Project actions"
+                onClick={() => setProjectMenuOpen((open) => !open)}
+              >
+                <MoreHorizontal size={14} />
+              </button>
+              {projectMenuOpen ? (
+                <span className="sv-project-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setProjectMenuOpen(false);
+                      openRename();
+                    }}
+                  >
+                    <Pencil size={12} /> Rename project
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="danger"
+                    onClick={() => {
+                      setProjectMenuOpen(false);
+                      setDeleteOpen(true);
+                    }}
+                  >
+                    <Trash2 size={12} /> Delete project
+                  </button>
+                </span>
+              ) : null}
+            </span>
           </strong>
           {project.remixOf ? (
             <span className="sv-chip sv-remix-chip" title={`Remixed from ${project.remixOf.title}`}>
@@ -848,7 +874,7 @@ export default function StudioWorkspace({
         </div>
       </header>
 
-      <main className={`sv-workspace ${collapsed ? "sv-collapsed" : ""}`}>
+      <main className={`sv-workspace ${collapsed ? "sv-collapsed" : ""} ${chatCollapsed ? "sv-chat-collapsed" : ""}`}>
         <CastLocationsPanel
           projectId={project.id}
           elements={elements}
@@ -1304,188 +1330,259 @@ export default function StudioWorkspace({
           </div>
         </section>
 
-        <aside className="sv-panel sv-chat" aria-label="Director chat">
-          <div className="sv-chat-head">
-            <div className="sv-chat-head-row">
-              <h2>
-                <span className="sv-avatar">
-                  <Sparkles size={12} />
+        <aside className={`sv-panel sv-chat ${chatCollapsed ? "sv-chat-collapsed-panel" : ""}`} aria-label="Director chat">
+          {chatCollapsed ? (
+            <div className="sv-chat-rail">
+              <button
+                type="button"
+                className="sv-iconbtn"
+                onClick={() => setChatCollapsed(false)}
+                aria-label="Expand Director"
+                title="Expand Director"
+              >
+                <PanelRightOpen size={15} />
+              </button>
+              <span className={`sv-agent-orb sv-agent-orb-sm ${sending ? "working" : ""}`} aria-hidden="true">
+                <span className="sv-agent-orb-face">
+                  <i />
+                  <i />
                 </span>
-                Director
-              </h2>
-              <button
-                type="button"
-                className="sv-link"
-                onClick={() => {
-                  if (changedScenes.size === 0) {
-                    notify("No recent changes to replay");
-                    return;
-                  }
-                  const [first] = changedScenes;
-                  if (first) onSelectScene(first);
-                  notify(`Replayed last changes (${changedScenes.size} scene${changedScenes.size === 1 ? "" : "s"})`);
-                }}
-              >
-                Replay
-              </button>
+                <i className={`sv-agent-orb-dot ${sending ? "busy" : ""}`} />
+              </span>
+              <span className="sv-label sv-vertical">Director</span>
+              {sending ? <span className="sv-chat-rail-busy" aria-hidden="true" /> : null}
             </div>
-            <div className="sv-segment sv-segment-full">
-              <button
-                type="button"
-                className={scope === "scene" ? "on" : ""}
-                onClick={() => setScope("scene")}
-                aria-pressed={scope === "scene"}
-              >
-                {scene ? `Editing: Scene ${sceneIndex + 1}` : "Editing: Scene"}
-              </button>
-              <button
-                type="button"
-                className={scope === "film" ? "on" : ""}
-                onClick={() => setScope("film")}
-                aria-pressed={scope === "film"}
-              >
-                Whole film
-              </button>
-            </div>
-          </div>
-
-          <div className="sv-messages sv-scroll" ref={messagesRef} aria-live="polite">
-            {messages.length === 0 ? (
-              <div className="sv-msg-agent">
-                <div className="sv-agent-name">
-                  <span className="sv-avatar">
-                    <Sparkles size={12} />
-                  </span>
-                  SceneLab
-                </div>
-                <p className="sv-msg-p">
-                  Describe your film or a change, for example <em>“micro-drama 15s: Two sisters, a secret letter, a storm”</em>.
-                </p>
-              </div>
-            ) : null}
-            <AnimatePresence initial={false}>
-              {messages.map((message, index) =>
-                message.role === "user" ? (
-                  <motion.div
-                    key={`u-${index}`}
-                    className="sv-msg-user"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                  >
-                    {message.text}
-                  </motion.div>
-                ) : (
-                  <motion.div
-                    key={`a-${index}`}
-                    className="sv-msg-agent"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                  >
-                    <div className="sv-agent-name">
-                      <span className="sv-avatar">
-                        <Sparkles size={12} />
+          ) : (
+            <>
+              <div className="sv-chat-head">
+                <div className="sv-chat-head-row">
+                  <div className="sv-chat-agent">
+                    <span className={`sv-agent-orb ${sending ? "working" : ""}`} aria-hidden="true">
+                      <span className="sv-agent-orb-face">
+                        <i />
+                        <i />
                       </span>
-                      SceneLab
-                    </div>
-                    {message.text ? (
-                      <MessageBody text={message.text} />
-                    ) : sending ? (
-                      <div className="sv-working mono">
-                        <Loader2 size={12} className="sv-spin" /> working…
-                        <span className="sv-muted"> · {scope === "scene" && scene ? `Scene ${sceneIndex + 1}` : "Whole film"}</span>
+                      <i className={`sv-agent-orb-dot ${sending ? "busy" : ""}`} />
+                    </span>
+                    <div className="sv-chat-agent-info">
+                      <div className="sv-chat-agent-title">
+                        <h2>Director</h2>
+                        <span className={`sv-chat-status ${sending ? "working" : ""}`}>{sending ? "Working" : "Ready"}</span>
                       </div>
-                    ) : null}
-                  </motion.div>
-                ),
-              )}
-            </AnimatePresence>
-          </div>
-
-          <div className="sv-chat-foot">
-            <div className="sv-quick-row">
-              <button type="button" className="sv-quick" onClick={() => quickAction("plan")}>
-                Plan film
-              </button>
-              <button type="button" className="sv-quick" onClick={() => quickAction("prompts")}>
-                Write prompts
-              </button>
-              <button type="button" className="sv-quick" onClick={() => quickAction("earlier")}>
-                Move earlier
-              </button>
-              <button type="button" className="sv-quick" onClick={() => quickAction("take")}>
-                New take
-              </button>
-              <button
-                type="button"
-                className="sv-quick"
-                onClick={() => {
-                  setScope("film");
-                  onChatTextChange("Edit the plan: ");
-                  chatInputRef.current?.focus();
-                }}
-              >
-                Edit plan
-              </button>
-              <button
-                type="button"
-                className="sv-quick"
-                onClick={() => void approveAll()}
-                disabled={scenes.length === 0 || scenes.every((row) => row.promptStatus === "approved")}
-              >
-                Approve all
-              </button>
-            </div>
-            {listening ? (
-              <div className="sv-voice-state" role="status">
-                <span className="sv-dot" /> Listening… click the mic again to finish
-              </div>
-            ) : null}
-            <form
-              className="sv-chat-form"
-              onSubmit={(event) => {
-                event.preventDefault();
-                send();
-              }}
-            >
-              <textarea
-                ref={chatInputRef}
-                value={chatText}
-                onChange={(event) => onChatTextChange(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter" && !event.shiftKey) {
-                    event.preventDefault();
-                    send();
-                  }
-                }}
-                placeholder="Describe a change or direct the next shot…"
-                aria-label="Message the director"
-              />
-              <div className="sv-chat-form-foot">
-                <span className="sv-context-label mono">
-                  Context: {scope === "scene" && scene ? `Scene ${sceneIndex + 1}` : "Whole film"}
-                </span>
-                <div className="sv-chat-buttons">
+                      <p>
+                        {sending
+                          ? (() => {
+                              const last = messages[messages.length - 1];
+                              const active = last?.tools?.find((step) => step.status === "running");
+                              return active?.label ?? last?.status ?? "Thinking…";
+                            })()
+                          : `Directing ${scope === "scene" && scene ? `Scene ${sceneIndex + 1}` : "the whole film"}`}
+                      </p>
+                    </div>
+                  </div>
                   <button
                     type="button"
-                    className={`sv-iconbtn ${listening ? "sv-recording" : ""}`}
-                    onClick={() => (listening ? onStopMic() : onStartMic())}
-                    aria-label={listening ? "Stop voice input" : "Start voice input"}
-                    aria-pressed={listening}
+                    className="sv-iconbtn"
+                    onClick={() => setChatCollapsed(true)}
+                    aria-label="Collapse Director"
+                    title="Collapse Director"
                   >
-                    <Mic size={15} />
-                  </button>
-                  <button
-                    type="submit"
-                    className="sv-iconbtn sv-send-btn"
-                    aria-label="Send message"
-                    disabled={sending || !chatText.trim()}
-                  >
-                    {sending ? <Loader2 size={15} className="sv-spin" /> : <ArrowUp size={15} />}
+                    <PanelRightClose size={15} />
                   </button>
                 </div>
               </div>
-            </form>
-          </div>
+
+              <div className="sv-messages sv-scroll" ref={messagesRef} aria-live="polite">
+                {messages.length === 0 ? (
+                  <div className="sv-chat-empty">
+                    <span className="sv-agent-orb sv-agent-orb-lg" aria-hidden="true">
+                      <span className="sv-agent-orb-face">
+                        <i />
+                        <i />
+                      </span>
+                      <i className="sv-agent-orb-dot" />
+                    </span>
+                    <p>Tell the Director what to change. It edits the current scene prompt by default.</p>
+                    <div className="sv-chat-suggestions">
+                      <button type="button" className="sv-quick" onClick={() => quickAction("plan")}>
+                        Plan film
+                      </button>
+                      <button type="button" className="sv-quick" onClick={() => quickAction("prompts")}>
+                        Write prompts
+                      </button>
+                      <button type="button" className="sv-quick" onClick={() => quickAction("take")}>
+                        New take
+                      </button>
+                      <button
+                        type="button"
+                        className="sv-quick"
+                        onClick={() => {
+                          setScope("film");
+                          onChatTextChange("Edit the plan: ");
+                          chatInputRef.current?.focus();
+                        }}
+                      >
+                        Edit plan
+                      </button>
+                      <button
+                        type="button"
+                        className="sv-quick"
+                        onClick={() => void approveAll()}
+                        disabled={scenes.length === 0 || scenes.every((row) => row.promptStatus === "approved")}
+                      >
+                        Approve all
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+                <AnimatePresence initial={false}>
+                  {messages.map((message, index) =>
+                    message.role === "user" ? (
+                      <motion.div
+                        key={`u-${index}`}
+                        className="sv-msg-user"
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                      >
+                        {message.text}
+                      </motion.div>
+                    ) : (
+                      <motion.div
+                        key={`a-${index}`}
+                        className="sv-msg-agent"
+                        initial={{ opacity: 0, y: 6 }}
+                        animate={{ opacity: 1, y: 0 }}
+                      >
+                        <div className="sv-agent-name">
+                          <span className="sv-agent-orb sv-agent-orb-sm" aria-hidden="true">
+                            <span className="sv-agent-orb-face">
+                              <i />
+                              <i />
+                            </span>
+                            <i className="sv-agent-orb-dot" />
+                          </span>
+                          SceneLab
+                        </div>
+                        {message.tools && message.tools.length > 0 ? (
+                          <div className="sv-tool-steps">
+                            {message.tools.map((step) => (
+                              <div key={step.id} className={`sv-tool-step ${step.status}`}>
+                                <span className="sv-tool-step-icon">
+                                  {step.status === "running" ? (
+                                    <Loader2 size={11} className="sv-spin" />
+                                  ) : step.status === "error" ? (
+                                    <X size={11} />
+                                  ) : (
+                                    <Check size={11} />
+                                  )}
+                                </span>
+                                <span className="sv-tool-step-body">
+                                  <strong>{step.label}</strong>
+                                  {step.error ? (
+                                    <span className="sv-tool-step-error">{step.error}</span>
+                                  ) : step.summary ? (
+                                    <span>{step.summary}</span>
+                                  ) : null}
+                                </span>
+                                {step.ms != null ? <span className="sv-tool-step-ms mono">{formatDuration(step.ms)}</span> : null}
+                              </div>
+                            ))}
+                          </div>
+                        ) : null}
+                        {message.text ? (
+                          <div className="sv-md">
+                            <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.text}</ReactMarkdown>
+                          </div>
+                        ) : sending ? (
+                          <div className="sv-working mono">
+                            <Loader2 size={12} className="sv-spin" />
+                            {(() => {
+                              const active = message.tools?.find((step) => step.status === "running");
+                              return active?.label ?? message.status ?? "Thinking…";
+                            })()}
+                            <span className="sv-muted"> · {scope === "scene" && scene ? `Scene ${sceneIndex + 1}` : "Whole film"}</span>
+                          </div>
+                        ) : null}
+                      </motion.div>
+                    ),
+                  )}
+                </AnimatePresence>
+              </div>
+
+              <div className="sv-chat-foot">
+                {listening ? (
+                  <div className="sv-voice-state" role="status">
+                    <span className="sv-dot" /> Listening… click the mic again to finish
+                  </div>
+                ) : null}
+                <form
+                  className="sv-chat-form"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    send();
+                  }}
+                >
+                  <textarea
+                    ref={chatInputRef}
+                    value={chatText}
+                    onChange={(event) => onChatTextChange(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter" && !event.shiftKey) {
+                        event.preventDefault();
+                        send();
+                      }
+                    }}
+                    placeholder="Describe a change or direct the next shot…"
+                    aria-label="Message the director"
+                  />
+                  <div className="sv-chat-form-foot">
+                    <div className="sv-chat-context" role="group" aria-label="Director context">
+                      <div className="sv-cast-tabs sv-chat-context-tabs" role="tablist" aria-label="Context">
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={scope === "scene"}
+                          className={`sv-cast-tab ${scope === "scene" ? "on" : ""}`}
+                          onClick={() => setScope("scene")}
+                          disabled={!scene}
+                        >
+                          {scene ? `Scene ${sceneIndex + 1}` : "Scene"}
+                        </button>
+                        <button
+                          type="button"
+                          role="tab"
+                          aria-selected={scope === "film"}
+                          className={`sv-cast-tab ${scope === "film" ? "on" : ""}`}
+                          onClick={() => setScope("film")}
+                        >
+                          Whole film
+                        </button>
+                      </div>
+                    </div>
+                    <div className="sv-chat-buttons">
+                      <button
+                        type="button"
+                        className={`sv-iconbtn ${listening ? "sv-recording" : ""}`}
+                        onClick={() => (listening ? onStopMic() : onStartMic())}
+                        aria-label={listening ? "Stop voice input" : "Start voice input"}
+                        aria-pressed={listening}
+                      >
+                        <Mic size={15} />
+                      </button>
+                      <button
+                        type="submit"
+                        className="sv-iconbtn sv-send-btn"
+                        aria-label="Send message"
+                        disabled={sending || !chatText.trim()}
+                      >
+                        {sending ? <Loader2 size={15} className="sv-spin" /> : <ArrowUp size={15} />}
+                      </button>
+                    </div>
+                  </div>
+                </form>
+              </div>
+            </>
+          )}
         </aside>
       </main>
 
@@ -1955,6 +2052,15 @@ export default function StudioWorkspace({
           </Modal>
         ) : null}
       </AnimatePresence>
+
+      {deleteOpen ? (
+        <DeleteProjectModal
+          project={{ id: project.id, name: project.name }}
+          requireTyping={scenes.length > 0}
+          onClose={() => setDeleteOpen(false)}
+          onDeleted={() => navigate("/", { replace: true })}
+        />
+      ) : null}
 
       <AnimatePresence>
         {toast ? (

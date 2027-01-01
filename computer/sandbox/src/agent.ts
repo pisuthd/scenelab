@@ -8,7 +8,20 @@ export interface ChatMessage {
   tool_call_id?: string;
 }
 
+export interface ChatToolProgress {
+  id: string;
+  name: string;
+  label: string;
+  summary?: string;
+  ok?: boolean;
+  error?: string;
+  ms?: number;
+}
+
 export interface ChatChunk {
+  status?: string;
+  toolStart?: ChatToolProgress;
+  toolResult?: ChatToolProgress;
   chunk?: string;
   done?: boolean;
   error?: string;
@@ -132,6 +145,45 @@ function safeJson(text: string): Record<string, unknown> {
   }
 }
 
+const TOOL_LABELS: Record<string, string> = {
+  shell: "Running command",
+  read_file: "Reading file",
+  write_file: "Writing file",
+  read_skill: "Reading skill",
+  get_project: "Reading project",
+  plan_film: "Planning scenes",
+  generate_references: "Generating references",
+  update_scene: "Updating scene",
+  reorder_scenes: "Reordering scenes",
+  delete_scene: "Deleting scene",
+  generate_takes: "Generating takes",
+  check_take: "Checking take",
+  render_cut: "Rendering cut",
+  studio: "Reading studio",
+};
+
+function toolLabel(name: string): string {
+  return TOOL_LABELS[name] ?? `Running ${name.replace(/_/g, " ")}`;
+}
+
+function toolArgsSummary(args: Record<string, unknown>): string {
+  const parts: string[] = [];
+  for (const key of ["sceneId", "sceneIds", "elementIds", "count", "action", "path", "file", "name", "title", "query", "command"]) {
+    const value = args[key];
+    if (value === undefined || value === null) continue;
+    if (Array.isArray(value)) parts.push(`${value.length} ${key}`);
+    else if (typeof value === "string") parts.push(value.length > 44 ? `${value.slice(0, 41)}…` : value);
+    else if (typeof value === "number" || typeof value === "boolean") parts.push(`${key} ${value}`);
+    if (parts.length >= 2) break;
+  }
+  return parts.join(" · ");
+}
+
+function toolResultSummary(result: string): string {
+  const text = result.replace(/\s+/g, " ").trim();
+  return text.length > 160 ? `${text.slice(0, 157)}…` : text;
+}
+
 /** Stream a chat, running tool calls and continuing the conversation. */
 export async function* streamChat(
   messages: ChatMessage[],
@@ -140,6 +192,7 @@ export async function* streamChat(
 ): AsyncGenerator<ChatChunk> {
   const thread: ChatMessage[] = [...messages];
   for (let round = 0; round < MAX_TOOL_ROUNDS; round += 1) {
+    yield { status: round === 0 ? "Thinking…" : "Continuing…" };
     let answer = "";
     let calls: Array<{ id: string; name: string; args: Record<string, unknown> }> = [];
     let streamError = "";
@@ -173,8 +226,37 @@ export async function* streamChat(
       })),
     });
     for (const call of calls) {
-      const result = await executeTool(call.name, call.args);
-      thread.push({ role: "tool", content: result, tool_call_id: call.id });
+      const label = toolLabel(call.name);
+      const summary = toolArgsSummary(call.args);
+      yield { toolStart: { id: call.id, name: call.name, label, summary } };
+      const started = Date.now();
+      try {
+        const result = await executeTool(call.name, call.args);
+        thread.push({ role: "tool", content: result, tool_call_id: call.id });
+        yield {
+          toolResult: {
+            id: call.id,
+            name: call.name,
+            label,
+            ok: true,
+            summary: toolResultSummary(result),
+            ms: Date.now() - started,
+          },
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        thread.push({ role: "tool", content: `error: ${message}`, tool_call_id: call.id });
+        yield {
+          toolResult: {
+            id: call.id,
+            name: call.name,
+            label,
+            ok: false,
+            error: message,
+            ms: Date.now() - started,
+          },
+        };
+      }
     }
   }
   yield { chunk: `\n\n[Stopped after ${MAX_TOOL_ROUNDS} tool rounds. The edits above are queued; ask me to continue.]` };

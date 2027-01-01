@@ -4,7 +4,7 @@ import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } fr
 import Landing from "./Landing";
 import PublicSharePage from "./PublicSharePage";
 import StatusPage from "./StatusPage";
-import StudioWorkspace from "./StudioWorkspace";
+import StudioWorkspace, { type StudioToolStep } from "./StudioWorkspace";
 import StudioShell from "./studio/StudioShell";
 import { DashboardLayout } from "./dashboard/DashboardShell";
 import DashboardCastPage from "./dashboard/CastPage";
@@ -17,7 +17,19 @@ import { api, type Cut, type Element, type Overview, type Project, type SandboxR
 interface ChatMessage {
   role: "user" | "assistant";
   text: string;
+  status?: string;
+  tools?: StudioToolStep[];
 }
+
+const LIVE_REFRESH_TOOLS = new Set([
+  "plan_film",
+  "update_scene",
+  "reorder_scenes",
+  "delete_scene",
+  "generate_references",
+  "generate_takes",
+  "render_cut",
+]);
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -236,6 +248,18 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
   const [listening, setListening] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
+  const refreshTimerRef = useRef<number | undefined>(undefined);
+
+  useEffect(() => {
+    return () => window.clearTimeout(refreshTimerRef.current);
+  }, []);
+
+  const scheduleLiveRefresh = () => {
+    window.clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = window.setTimeout(() => {
+      void load().catch(() => undefined);
+    }, 120);
+  };
 
   const load = async () => {
     const project = await api.project(projectId);
@@ -376,24 +400,81 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
       setMessages((rows) => [...rows, { role: "assistant", text: "" }]);
       const source = new EventSource(`/api/projects/${projectId}/stream/${runId}`);
       source.onmessage = (event) => {
-        const payload = JSON.parse(event.data) as { kind: string; text?: string; error?: string };
+        const payload = JSON.parse(event.data) as {
+          kind: string;
+          text?: string;
+          error?: string;
+          tool?: { id: string; name: string; label: string; summary?: string; ok?: boolean; error?: string; ms?: number };
+        };
+        if (payload.kind === "status" && payload.text) {
+          setMessages((rows) => {
+            const next = [...rows];
+            next[next.length - 1] = { ...next[next.length - 1], status: payload.text };
+            return next;
+          });
+        }
+        if (payload.kind === "tool_start" && payload.tool) {
+          const tool = payload.tool;
+          setMessages((rows) => {
+            const next = [...rows];
+            const last = next[next.length - 1];
+            next[next.length - 1] = {
+              ...last,
+              status: undefined,
+              tools: [
+                ...(last.tools ?? []),
+                { id: tool.id, name: tool.name, label: tool.label, summary: tool.summary, status: "running" },
+              ],
+            };
+            return next;
+          });
+        }
+        if (payload.kind === "tool_result" && payload.tool) {
+          const tool = payload.tool;
+          setMessages((rows) => {
+            const next = [...rows];
+            const last = next[next.length - 1];
+            next[next.length - 1] = {
+              ...last,
+              tools: (last.tools ?? []).map((step) =>
+                step.id === tool.id
+                  ? {
+                      ...step,
+                      status: tool.ok ? "ok" : "error",
+                      summary: tool.ok ? tool.summary ?? step.summary : step.summary,
+                      error: tool.error,
+                      ms: tool.ms,
+                    }
+                  : step,
+              ),
+            };
+            return next;
+          });
+          if (tool.ok && LIVE_REFRESH_TOOLS.has(tool.name)) scheduleLiveRefresh();
+        }
         if (payload.kind === "chunk" && payload.text) {
           setMessages((rows) => {
             const next = [...rows];
-            next[next.length - 1] = { role: "assistant", text: next[next.length - 1].text + payload.text };
+            const last = next[next.length - 1];
+            next[next.length - 1] = { ...last, status: undefined, text: last.text + payload.text };
             return next;
           });
         }
         if (payload.kind === "error") {
           setMessages((rows) => {
             const next = [...rows];
-            next[next.length - 1] = { role: "assistant", text: payload.error ?? "error" };
+            next[next.length - 1] = { ...next[next.length - 1], text: payload.error ?? "error", status: undefined };
             return next;
           });
           source.close();
           finish();
         }
         if (payload.kind === "done") {
+          setMessages((rows) => {
+            const next = [...rows];
+            next[next.length - 1] = { ...next[next.length - 1], status: undefined };
+            return next;
+          });
           source.close();
           finish();
         }

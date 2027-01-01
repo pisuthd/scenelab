@@ -11,12 +11,15 @@ import {
   Loader2,
   Lock,
   Mic,
+  MoreHorizontal,
   Plus,
   Search,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, assetUrl, type Project, type Template } from "../api";
+import DeleteProjectModal from "./DeleteProjectModal";
 import { projectGradient, projectTitle, sortTemplates, templateGradient, templateImage, updatedLabel } from "./visuals";
 
 interface SpeechRecognitionLike {
@@ -315,6 +318,8 @@ export default function ProjectsPage({ userId }: { userId: string }) {
   const [status, setStatus] = useState<"all" | "draft" | "remix">("all");
   const [sort, setSort] = useState("recent");
   const [view, setView] = useState<"grid" | "list">("grid");
+  const [menuId, setMenuId] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
   const [listening, setListening] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const [createStage, setCreateStage] = useState(0);
@@ -367,6 +372,24 @@ export default function ProjectsPage({ userId }: { userId: string }) {
       }
     }
   }, [templates, searchParams, templateId]);
+
+  useEffect(() => {
+    if (!menuId) return;
+    const onPointer = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null;
+      const shell = target?.closest(".dash-project-shell");
+      if (!shell || shell.getAttribute("data-project-menu") !== menuId) setMenuId(null);
+    };
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setMenuId(null);
+    };
+    document.addEventListener("mousedown", onPointer);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointer);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [menuId]);
 
   useEffect(() => {
     if (searchParams.get("create") !== "1" || templateId === "blank-film") return;
@@ -735,24 +758,54 @@ export default function ProjectsPage({ userId }: { userId: string }) {
         ) : (
           <div className={`dash-projects dash-projects-${view}`}>
             {filtered.map((project) => (
-              <Link to={`/projects/${project.id}`} className="dash-project" key={project.id}>
-                <span className="dash-project-cover" style={{ background: projectGradient(project.templateId, project.id) }}>
-                  <ProjectCover project={project} />
-                  <span className="dash-project-template">{templateName(project.templateId)}</span>
-                  <span className="dash-project-status">{project.remixOf ? "Remix" : "Draft"}</span>
-                </span>
-                <span className="dash-project-body">
-                  <strong>{project.name}</strong>
-                  <span className="dash-project-meta">
-                    {project.aspectRatio} <i /> {updatedLabel(project.updatedAt)}
+              <div className="dash-project-shell" key={project.id} data-project-menu={project.id}>
+                <Link to={`/projects/${project.id}`} className="dash-project">
+                  <span className="dash-project-cover" style={{ background: projectGradient(project.templateId, project.id) }}>
+                    <ProjectCover project={project} />
+                    <span className="dash-project-template">{templateName(project.templateId)}</span>
+                    <span className="dash-project-status">{project.remixOf ? "Remix" : "Draft"}</span>
                   </span>
-                  {project.remixOf ? (
-                    <span className="dash-project-remix">
-                      Remix of {project.remixOf.title} by @{project.remixOf.creator}
+                  <span className="dash-project-body">
+                    <strong>{project.name}</strong>
+                    <span className="dash-project-meta">
+                      {project.aspectRatio} <i /> {updatedLabel(project.updatedAt)}
                     </span>
-                  ) : null}
-                </span>
-              </Link>
+                    {project.remixOf ? (
+                      <span className="dash-project-remix">
+                        Remix of {project.remixOf.title} by @{project.remixOf.creator}
+                      </span>
+                    ) : null}
+                  </span>
+                </Link>
+                <button
+                  type="button"
+                  className="dash-project-menu-btn"
+                  aria-label={`Actions for ${project.name}`}
+                  aria-expanded={menuId === project.id}
+                  onClick={(event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setMenuId((current) => (current === project.id ? null : project.id));
+                  }}
+                >
+                  <MoreHorizontal size={15} />
+                </button>
+                {menuId === project.id ? (
+                  <div className="dash-project-menu" role="menu">
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="danger"
+                      onClick={() => {
+                        setMenuId(null);
+                        setDeleteTarget(project);
+                      }}
+                    >
+                      <Trash2 size={12} /> Delete project
+                    </button>
+                  </div>
+                ) : null}
+              </div>
             ))}
             <Link to="/?create=1" className="dash-project dash-project-new">
               <span className="dash-project-cover dash-project-cover-new">
@@ -845,6 +898,13 @@ export default function ProjectsPage({ userId }: { userId: string }) {
             </div>
           </div>
         </div>
+      ) : null}
+      {deleteTarget ? (
+        <DeleteProjectModal
+          project={{ id: deleteTarget.id, name: deleteTarget.name }}
+          onClose={() => setDeleteTarget(null)}
+          onDeleted={() => setProjects((rows) => rows.filter((row) => row.id !== deleteTarget.id))}
+        />
       ) : null}
     </>
   );
