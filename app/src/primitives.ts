@@ -238,11 +238,7 @@ export const forkFromPoint = (config: AppConfig, point: string, options: ForkOpt
     return client.machine.until(machine, "running");
   });
 
-export const removeMachine = (
-  config: AppConfig,
-  machine: string,
-  disks: "boot" | "all" | undefined = "all",
-) => {
+export const removeMachine = (config: AppConfig, machine: string, disks?: "boot" | "all") => {
   if (!disks) return withClient(config, (client) => client.machine.remove(asRef(machine)));
   return withClient(config, (client) => client.machine.remove(asRef(machine), { disks }));
 };

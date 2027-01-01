@@ -25,6 +25,43 @@ function isMissingMachineError(error: unknown): boolean {
   );
 }
 
+function isNoRoomError(error: unknown): boolean {
+  const failure = (error as { failure?: { code?: string; message?: string } } | undefined)?.failure;
+  return (
+    failure?.code === "no-room" ||
+    /no worker has room|no-room|not enough (free )?memory/i.test(
+      `${failure?.message ?? ""} ${error instanceof Error ? error.message : String(error)}`,
+    )
+  );
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function safeUserId(userId: string): string {
+  return userId.replace(/[^A-Za-z0-9_-]/g, "") || "user";
+}
+
+function machineBelongsToBoot(name: string, userId: string): boolean {
+  const safe = safeUserId(userId);
+  return name === `sandbox-${safe}` || name.startsWith(`sandbox-${safe}-`);
+}
+
+const userLocks = new Map<string, Promise<unknown>>();
+const inFlightMachines = new Set<string>();
+
+function withUserLock<T>(userId: string, task: () => Promise<T>): Promise<T> {
+  const previous = userLocks.get(userId) ?? Promise.resolve();
+  const next = previous.catch(() => undefined).then(task);
+  userLocks.set(userId, next);
+  const clear = () => {
+    if (userLocks.get(userId) === next) userLocks.delete(userId);
+  };
+  void next.then(clear, clear);
+  return next;
+}
+
 export interface SandboxRow {
   userId: string;
   machineId: string;
@@ -117,6 +154,78 @@ function saveRow(row: SandboxRow): void {
   const rows = loadRows();
   rows[row.userId] = row;
   saveRows(rows);
+}
+
+/** Remove leftover sandbox machines not owned by any active row, leaving their disks intact. */
+export async function reapOrphanMachines(): Promise<number> {
+  const active = new Set(Object.values(loadRows()).map((row) => row.machineId));
+  const busy = [...userLocks.keys()];
+  let removed = 0;
+  for (const machine of await p.listMachines(config)) {
+    const name = machine.name ?? "";
+    if (!name.startsWith("sandbox-") || active.has(machine.id) || inFlightMachines.has(machine.id)) continue;
+    if (busy.some((userId) => machineBelongsToBoot(name, userId))) continue;
+    try {
+      if (machine.phase === "running" || machine.phase === "paused") await p.stopMachine(config, machine.id);
+      await p.removeMachine(config, machine.id);
+      removed += 1;
+      console.warn(`removed orphan sandbox machine ${machine.id} (${name})`);
+    } catch (error) {
+      console.warn(`could not remove orphan sandbox ${machine.id}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  return removed;
+}
+
+async function hibernateOneRunning(keepUserId: string): Promise<boolean> {
+  const candidates = Object.values(loadRows())
+    .filter((row) => row.userId !== keepUserId && row.phase === "running")
+    .sort((a, b) => Date.parse(a.lastUsedAt ?? a.updatedAt) - Date.parse(b.lastUsedAt ?? b.updatedAt));
+  for (const row of candidates) {
+    const ok = await p.hibernateMachine(config, row.machineId).then(() => true).catch(() => false);
+    if (ok) {
+      await storePhase(row, "hibernated");
+      return true;
+    }
+  }
+  return false;
+}
+
+async function createSandboxMachine(userId: string, options: Parameters<typeof p.createMachine>[1]) {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await p.createMachine(config, options);
+    } catch (error) {
+      if (!isNoRoomError(error) || attempt >= 3) throw error;
+      await reapOrphanMachines().catch(() => 0);
+      await hibernateOneRunning(userId).catch(() => false);
+      await sleep(1500 * (attempt + 1));
+    }
+  }
+}
+
+async function assertRefsMounted(machineId: string): Promise<void> {
+  const result = await p.execMachine(config, machineId, [
+    "sh",
+    "-lc",
+    "mount | grep -F ' on /srv/computer/workspace ' >/dev/null && test -w /srv/computer/workspace",
+  ]);
+  if (result.code !== 0) {
+    throw new Error(`refs disk is not mounted at /srv/computer/workspace (exit ${result.code})`);
+  }
+}
+
+async function waitForMachineGone(machineId: string, timeoutMs = 30_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      await withDeadline(p.getMachine(config, machineId), 2500);
+    } catch (error) {
+      if (isMissingMachineError(error)) return true;
+    }
+    await sleep(500);
+  }
+  return false;
 }
 
 /**
@@ -452,7 +561,11 @@ async function reviveRow(row: SandboxRow, phase: string): Promise<SandboxRow> {
   return row;
 }
 
-export async function bootSandbox(userId: string): Promise<SandboxRow> {
+export function bootSandbox(userId: string): Promise<SandboxRow> {
+  return withUserLock(userId, () => bootSandboxOnce(userId));
+}
+
+async function bootSandboxOnce(userId: string): Promise<SandboxRow> {
   const started = Date.now();
   const rows = loadRows();
   const existing = rows[userId];
@@ -477,12 +590,12 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
       return touch(loadRows()[userId] ?? awake);
     }
   }
+  if (existing?.portId) await p.releasePort(config, existing.portId).catch(() => undefined);
 
   const image = requireImage();
-  const safe = userId.replace(/[^A-Za-z0-9_-]/g, "") || "user";
+  const safe = safeUserId(userId);
   const network = await ensureNetwork(userId);
   const templateId = await ensureTemplate(image);
-  const clone = await p.copyDisk(config, templateId, `sandbox-${safe}-boot`);
   const refsDiskId = await ensureRefsDisk(userId);
   if (!refsDiskId) throw new Error("refs disk could not be attached; refusing to boot");
   const token = randomBytes(24).toString("hex");
@@ -503,26 +616,33 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
       if (available.includes(name)) secretEnv[name] = `${store}/${name}`;
     }
   }
-  const machine = await p.createMachine(config, {
-    name: `sandbox-${safe}`,
-    fromDisk: clone.id,
-    cpus: 1,
-    memory: MiB(512),
-    network,
-    env,
-    secretEnv,
-    disks: refsDiskId ? [{ name: "refs", disk: refsDiskId, mountAt: "/srv/computer/workspace" }] : undefined,
-  });
 
+  await reapOrphanMachines().catch((error) =>
+    console.warn(`orphan sandbox sweep failed: ${error instanceof Error ? error.message : String(error)}`),
+  );
+  const clone = await p.copyDisk(config, templateId, `sandbox-${safe}-boot`);
+  const cloneId = clone.id;
+  let machine: Awaited<ReturnType<typeof p.createMachine>> | undefined;
   let portId: string | undefined;
   try {
-    if (refsDiskId) {
-      // The media disk is formatted root-owned; the sandbox runs as node (uid 1000).
-      await p
-        .execMachine(config, machine.id, ["chown", "-R", "1000:1000", "/srv/computer/workspace"])
-        .then(() => undefined)
-        .catch((error) => console.warn(`chown refs disk failed: ${String(error)}`));
-    }
+    machine = await createSandboxMachine(userId, {
+      name: `sandbox-${safe}`,
+      fromDisk: cloneId,
+      cpus: 1,
+      memory: MiB(512),
+      network,
+      env,
+      secretEnv,
+      disks: [{ name: "refs", disk: refsDiskId, mountAt: "/srv/computer/workspace" }],
+    });
+    inFlightMachines.add(machine.id);
+
+    // Media must land on the refs disk, never the disposable boot disk.
+    await assertRefsMounted(machine.id);
+    await p
+      .execMachine(config, machine.id, ["chown", "-R", "1000:1000", "/srv/computer/workspace"])
+      .then(() => undefined)
+      .catch((error) => console.warn(`chown refs disk failed: ${String(error)}`));
 
     const port = await p.allocatePort(
       config,
@@ -551,13 +671,19 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
     };
     rows[userId] = row;
     saveRows(rows);
+    inFlightMachines.delete(machine.id);
     recordTiming("boot", Date.now() - started, { warm: false });
     return row;
   } catch (error) {
+    if (machine) inFlightMachines.delete(machine.id);
     // A failed first boot must not leave a machine holding the refs disk.
     if (portId) await p.releasePort(config, portId).catch(() => undefined);
-    await p.stopMachine(config, machine.id).catch(() => undefined);
-    await p.removeMachine(config, machine.id, "boot").catch(() => undefined);
+    if (machine) {
+      await p.stopMachine(config, machine.id).catch(() => undefined);
+      await p.removeMachine(config, machine.id, "boot").catch(() => undefined);
+    } else {
+      await p.removeDisk(config, cloneId).catch(() => undefined);
+    }
     throw error;
   }
 }
@@ -650,26 +776,57 @@ export async function requireEndpoint(userId: string): Promise<string> {
   return ensureEndpoint(userId);
 }
 
-export async function suspendSandbox(userId: string): Promise<SandboxRow> {
+export function suspendSandbox(userId: string): Promise<SandboxRow> {
+  return withUserLock(userId, () => suspendSandboxOnce(userId));
+}
+
+async function suspendSandboxOnce(userId: string): Promise<SandboxRow> {
   const row = loadRows()[userId];
   if (!row) throw new Error("no sandbox for user");
   await p.hibernateMachine(config, row.machineId);
   return storePhase(row, "hibernated");
 }
 
-export async function resumeSandbox(userId: string): Promise<SandboxRow> {
+export function resumeSandbox(userId: string): Promise<SandboxRow> {
+  return withUserLock(userId, () => resumeSandboxOnce(userId));
+}
+
+async function resumeSandboxOnce(userId: string): Promise<SandboxRow> {
   const row = loadRows()[userId];
   if (!row) throw new Error("no sandbox for user");
   await p.wakeMachine(config, row.machineId);
   return storePhase(row, "running");
 }
 
-export async function terminateSandbox(userId: string): Promise<{ ok: true; userId: string }> {
+export function terminateSandbox(userId: string): Promise<{ ok: true; userId: string }> {
+  return withUserLock(userId, () => terminateSandboxOnce(userId));
+}
+
+async function terminateSandboxOnce(userId: string): Promise<{ ok: true; userId: string }> {
   const rows = loadRows();
   const row = rows[userId];
   if (!row) return { ok: true, userId };
-  await p.stopMachine(config, row.machineId).catch(() => undefined);
-  await p.removeMachine(config, row.machineId, "boot").catch(() => undefined);
+
+  let machine: Awaited<ReturnType<typeof p.getMachine>> | undefined;
+  try {
+    machine = await withDeadline(p.getMachine(config, row.machineId));
+  } catch (error) {
+    if (!isMissingMachineError(error)) throw error;
+  }
+  if (machine) {
+    if (machine.phase === "running" || machine.phase === "paused") await p.stopMachine(config, row.machineId);
+    try {
+      await p.removeMachine(config, row.machineId, "boot");
+    } catch (error) {
+      if (!isMissingMachineError(error)) {
+        throw new HttpError(503, `could not remove sandbox machine: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
+    if (!(await waitForMachineGone(row.machineId))) {
+      throw new HttpError(503, "sandbox machine is still present after removal");
+    }
+  }
+
   if (row.portId) await p.releasePort(config, row.portId).catch(() => undefined);
   if (row.skillsDiskId) await p.removeDisk(config, row.skillsDiskId).catch(() => undefined);
   delete rows[userId];

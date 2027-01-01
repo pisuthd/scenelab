@@ -3,7 +3,7 @@ import * as path from "node:path";
 import express, { type ErrorRequestHandler } from "express";
 import { WebSocketServer } from "ws";
 import { ensureAdminAccess } from "../../app/src/cluster.js";
-import { hibernateIdleSandboxes } from "./sandboxes.js";
+import { hibernateIdleSandboxes, reapOrphanMachines } from "./sandboxes.js";
 import { enableSharedClient } from "../../app/src/primitives.js";
 import { api } from "./app.js";
 import { closeClient } from "./client.js";
@@ -71,6 +71,11 @@ const adminRefresh = setInterval(() => {
 }, 10 * 60_000);
 adminRefresh.unref?.();
 
+void reapOrphanMachines()
+  .then((count) => {
+    if (count > 0) console.log(`reaped ${count} orphan sandbox machine(s)`);
+  })
+  .catch((error) => console.warn("orphan sweep:", error));
 void hibernateIdleSandboxes().catch(() => undefined);
 const idleSweep = setInterval(() => {
   void hibernateIdleSandboxes().catch(() => undefined);
