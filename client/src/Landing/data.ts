@@ -173,12 +173,39 @@ export const COMMUNITY_FRAMES: CommunityFrame[] = [
 ];
 
 export const FAQS = [
-  { question: "Who owns my videos?", answer: "You do. Full commercial rights, no royalties." },
-  { question: "Is my footage private?", answer: "Yes — each project is its own private studio computer." },
+  { question: "Who owns my videos?", answer: "You do. Full commercial rights and no royalties on every export." },
+  {
+    question: "Is my footage private?",
+    answer: "Yes. Every creator gets their own private Virtax microVM, and your footage and projects are never shared with other users.",
+  },
+  {
+    question: "How fast does the agent start?",
+    answer:
+      "Reopening a warm studio takes under a second. Virtax keeps the microVM ready with your files and skills, so the agent is ready immediately. A cold start takes a few seconds.",
+  },
+  {
+    question: "What does Virtax do for speed?",
+    answer:
+      "Each studio is a Virtax microVM with copy-on-write disks. Template skills hot-plug in under a second, with no rebuild or container pull on every start.",
+  },
   {
     question: "Which models are supported?",
-    answer: "Nano Banana 3, Muse Image 2, FLUX-3.1 for images; HappyWan, Muse Video 2, MAGI-2 for video.",
+    answer:
+      "Images: Nano Banana 3, Seedream 5.5, Muse Image 2, FLUX-3.1. Video: Seedance 2.6 Flash, HappyWan, Muse Video 2, MAGI-2. You choose which model fits each scene.",
   },
-  { question: "What does a video cost?", answer: "$1 makes roughly 2–3 minutes of finished video." },
-  { question: "Can I use it commercially?", answer: "Yes, with full ownership of every export." },
+  {
+    question: "Do I choose the model?",
+    answer:
+      "Yes. SceneLab provides the top image and video models, and you choose the one that fits each scene. The agent does not pick for you.",
+  },
+  {
+    question: "What does a video cost?",
+    answer:
+      "Generation is charged per image and video second. Your final cost depends on the models and length you choose.",
+  },
+  {
+    question: "What happens if I leave?",
+    answer:
+      "Idle studios cold-stop, and your media stays on your private disk. Open the studio again and it restarts where you left off.",
+  },
 ];

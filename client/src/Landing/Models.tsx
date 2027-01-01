@@ -7,7 +7,7 @@ export default function Models() {
       <SectionHeading
         label="05 / Supported Models"
         title="The right model for each job."
-        lede="The agent picks the best model for each scene, or you choose."
+        lede="Top models, ready when you are. Pick the one that fits every shot."
       />
       <div className="model-grid">
         {MODEL_GROUPS.map((group) => (
