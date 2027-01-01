@@ -406,8 +406,11 @@ async function ensureTemplate(image: string): Promise<string> {
     if (found) return existing.diskId;
     console.warn(`template disk ${existing.diskId} is gone; looking for another sandbox-template disk`);
   }
-  // Reuse the golden disk if another server instance or deploy rebuilt it.
-  const reusable = disks.find((disk) => (disk.name ?? "") === "sandbox-template" && disk.ready !== false);
+  // Reuse the golden disk only when it matches the recorded image; a stale disk must not mask a new deploy.
+  const reusable =
+    existing?.image === image
+      ? disks.find((disk) => (disk.name ?? "") === "sandbox-template" && disk.ready !== false)
+      : undefined;
   if (reusable) {
     saveTemplate({ image, diskId: reusable.id, createdAt: new Date().toISOString() });
     return reusable.id;

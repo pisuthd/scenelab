@@ -56,8 +56,8 @@ test("inject leaves unknown tokens visible", () => {
 
 test("cut entries follow scene order and keepers", () => {
   const scenes = [
-    { id: "scn_b", order: 1, duration: 5 },
-    { id: "scn_a", order: 0, duration: 7 },
+    { id: "scn_b", order: 1, duration: 5, promptStatus: "approved" },
+    { id: "scn_a", order: 0, duration: 7, promptStatus: "approved" },
   ] as Scene[];
   const takes = [
     { id: "take_1", sceneId: "scn_a", status: "completed", selected: false },
@@ -69,6 +69,18 @@ test("cut entries follow scene order and keepers", () => {
   expect(entries[0]).toMatchObject({ takeId: "take_2", in: 0, out: 7 });
   expect(keeperForScene("scn_b", takes)).toBeUndefined();
   expect(totalDuration(scenes, entries)).toBe(7);
+});
+
+test("draft scenes are excluded from the cut even when they have a keeper", () => {
+  const scenes = [
+    { id: "scn_draft", order: 0, duration: 5, promptStatus: "draft" },
+    { id: "scn_ok", order: 1, duration: 4, promptStatus: "approved" },
+  ] as Scene[];
+  const takes = [
+    { id: "take_draft", sceneId: "scn_draft", status: "completed", selected: true },
+    { id: "take_ok", sceneId: "scn_ok", status: "completed", selected: true },
+  ] as Take[];
+  expect(buildCutEntries(scenes, takes).map((entry) => entry.sceneId)).toEqual(["scn_ok"]);
 });
 
 test("concat plan escapes paths and reports missing inputs", () => {
@@ -112,6 +124,7 @@ test("store seeds a project and cascades deletes", () => {
   expect([first.takeNo, second.takeNo]).toEqual([1, 2]);
   store.patchTake(second.id, { status: "completed", videoPath: "/tmp/take2.mp4" });
   store.selectTake(scene.id, second.id);
+  store.patchScene(scene.id, { promptStatus: "approved" });
   expect(store.listTakes(scene.id).map((take) => take.selected)).toEqual([false, true]);
 
   const cut = store.buildCut(project.id);

@@ -5,11 +5,12 @@ export function keeperForScene(sceneId: string, takes: Take[]): Take | undefined
   return takes.find((take) => take.sceneId === sceneId && take.selected && take.status === "completed");
 }
 
-/** Ordered EDL entries, one per scene that has a keeper. */
+/** Ordered EDL entries, one per approved scene that has a keeper. */
 export function buildCutEntries(scenes: Scene[], takes: Take[]): CutEntry[] {
   return [...scenes]
     .sort((a, b) => a.order - b.order)
     .flatMap((scene) => {
+      if (scene.promptStatus !== "approved") return [];
       const keeper = keeperForScene(scene.id, takes);
       if (!keeper) return [];
       return [{ sceneId: scene.id, takeId: keeper.id, in: 0, out: scene.duration }];

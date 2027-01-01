@@ -140,7 +140,9 @@ async function postJson(endpoint: string, path: string, body: unknown, userId: s
     payload = { error: text.slice(0, 300) };
   }
   if (!response.ok) {
-    throw new HttpError(502, `sandbox ${path} failed ${response.status}: ${String(payload.error ?? text.slice(0, 200))}`);
+    const detail = String(payload.error ?? text.slice(0, 200));
+    const status = response.status >= 400 && response.status < 500 ? response.status : 502;
+    throw new HttpError(status, response.status === 400 ? detail : `sandbox ${path} failed ${response.status}: ${detail}`);
   }
   return payload;
 }
@@ -153,6 +155,7 @@ interface PendingOp {
     | "scenes.create"
     | "scenes.update"
     | "scenes.updateBatch"
+    | "scenes.delete"
     | "scenes.reorder"
     | "plan.create"
     | "references.generate"
@@ -281,6 +284,16 @@ async function flushPending(project: Project, endpoint: string): Promise<void> {
         store.patchScene(scene.id, patch as Record<string, unknown>);
       }
     }
+    if (op.kind === "scenes.delete" && Array.isArray(op.payload.sceneIds)) {
+      for (const sceneId of op.payload.sceneIds.map(String)) {
+        const scene = store.snapshot().scenes.find((row) => row.id === sceneId && row.projectId === project.id);
+        if (scene) store.deleteScene(scene.id);
+      }
+      store
+        .listScenes(project.id)
+        .sort((a, b) => a.order - b.order)
+        .forEach((scene, index) => store.patchScene(scene.id, { order: index }));
+    }
     if (op.kind === "scenes.reorder" && Array.isArray(op.payload.sceneIds)) {
       op.payload.sceneIds.map(String).forEach((sceneId, index) => {
         const scene = store.snapshot().scenes.find((row) => row.id === sceneId && row.projectId === project.id);
@@ -377,6 +390,13 @@ async function flushPending(project: Project, endpoint: string): Promise<void> {
     }
     if (op.kind === "cut.render") {
       const cut = store.buildCut(project.id);
+      if (op.payload.completed) {
+        store.patchCut(cut.id, {
+          status: "rendered",
+          output: String(op.payload.output ?? `generated/cuts/${project.id}.mp4`),
+        });
+        continue;
+      }
       if (cut.entries.length > 0) {
         const takes = store.snapshot().takes;
         const entries = cut.entries.flatMap((entry) => {
@@ -563,12 +583,26 @@ studioMediaRouter.post(
     const cut = store.buildCut(project.id);
     if (cut.entries.length === 0) throw new HttpError(400, "no selected takes to render");
 
+    const scenes = store.listScenes(project.id);
+    const sceneById = new Map(scenes.map((scene) => [scene.id, scene]));
     const takes = store.snapshot().takes;
+    const missing: string[] = [];
     const entries = cut.entries.flatMap((entry) => {
       const take = takes.find((row) => row.id === entry.takeId);
-      if (!take?.videoPath) return [];
+      if (!take?.videoPath) {
+        const scene = sceneById.get(entry.sceneId);
+        const index = scenes.findIndex((row) => row.id === entry.sceneId);
+        missing.push(scene ? `Scene ${index + 1} "${scene.title}"` : entry.sceneId);
+        return [];
+      }
       return [{ path: take.videoPath, in: entry.in, out: entry.out }];
     });
+    if (missing.length > 0) {
+      throw new HttpError(
+        400,
+        `cannot render: missing media for ${missing.join(", ")}. Generate or select a completed take, or remove the scene.`,
+      );
+    }
     if (entries.length === 0) throw new HttpError(400, "selected takes have no media yet");
 
     const output = `generated/cuts/${project.id}.mp4`;

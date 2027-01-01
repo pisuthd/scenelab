@@ -276,6 +276,9 @@ export async function renderConcat(entries: RenderEntry[], outputPath: string, q
   const lines: string[] = [];
   for (const entry of entries) {
     const full = path.isAbsolute(entry.path) ? entry.path : path.join(workspaceDir, entry.path);
+    if (!fs.existsSync(full) || !fs.statSync(full).isFile()) {
+      throw new MediaError(400, `missing media for render: ${entry.path || full}`);
+    }
     if (entry.in !== undefined || entry.out !== undefined) {
       const from = entry.in ?? 0;
       specs.push(entry.out !== undefined ? `${full}@${from}-${entry.out}` : `${full}@${from}-`);
@@ -300,7 +303,37 @@ export async function renderConcat(entries: RenderEntry[], outputPath: string, q
     const concatPath = path.join(workspaceDir, ".narok", `concat-${Date.now()}.txt`);
     fs.mkdirSync(path.dirname(concatPath), { recursive: true });
     fs.writeFileSync(concatPath, `${lines.join("\n")}\n`);
-    await execFileAsync("ffmpeg", ["-y", "-f", "concat", "-safe", "0", "-i", concatPath, "-c", "copy", full]);
+    const concatArgs = ["-y", "-f", "concat", "-safe", "0", "-i", concatPath];
+    try {
+      await execFileAsync("ffmpeg", [...concatArgs, "-c", "copy", full], { timeout: 10 * 60_000 });
+    } catch (copyError) {
+      try {
+        await execFileAsync(
+          "ffmpeg",
+          [
+            ...concatArgs,
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-crf",
+            "20",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+            full,
+          ],
+          { timeout: 10 * 60_000 },
+        );
+      } catch (encodeError) {
+        const detail = [copyError, encodeError]
+          .map((error) => (error instanceof Error ? error.message : String(error)))
+          .join("\n")
+          .slice(-4000);
+        throw new MediaError(500, `ffmpeg concat failed:\n${detail}`);
+      }
+    }
   }
 
   let check: string | undefined;

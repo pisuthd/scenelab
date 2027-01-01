@@ -90,6 +90,7 @@ export type PendingOpKind =
   | "scenes.create"
   | "scenes.update"
   | "scenes.updateBatch"
+  | "scenes.delete"
   | "scenes.reorder"
   | "plan.create"
   | "references.generate"
@@ -172,6 +173,15 @@ function applyLocalOp(kind: PendingOpKind, payload: Record<string, unknown>): vo
     for (const row of payload.scenes) {
       if (row && typeof row === "object") patchLocalScene(snap, row as Record<string, unknown>);
     }
+  }
+  if (kind === "scenes.delete" && Array.isArray(payload.sceneIds)) {
+    const ids = new Set(payload.sceneIds.map(String));
+    snap.scenes = snap.scenes.filter((scene) => !ids.has(scene.id));
+    snap.takes = (snap.takes ?? []).filter((take) => !ids.has(take.sceneId));
+    snap.scenes.sort((a, b) => a.order - b.order);
+    snap.scenes.forEach((scene, index) => {
+      scene.order = index;
+    });
   }
   if (kind === "scenes.reorder" && Array.isArray(payload.sceneIds)) {
     const order = payload.sceneIds.map(String);

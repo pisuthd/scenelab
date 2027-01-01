@@ -319,8 +319,12 @@ studioRouter.patch(
 studioRouter.delete(
   "/scenes/:id",
   wrap(async (req) => {
-    ownedScene(req, req.params.id);
-    store.deleteScene(req.params.id);
+    const scene = ownedScene(req, req.params.id);
+    store.deleteScene(scene.id);
+    store
+      .listScenes(scene.projectId)
+      .sort((a, b) => a.order - b.order)
+      .forEach((row, index) => store.patchScene(row.id, { order: index }));
     return { ok: true };
   }),
 );

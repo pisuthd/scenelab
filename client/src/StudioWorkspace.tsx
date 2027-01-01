@@ -20,6 +20,7 @@ import {
   RotateCcw,
   Share2,
   Sparkles,
+  Trash2,
   User,
   X,
 } from "lucide-react";
@@ -548,6 +549,13 @@ export default function StudioWorkspace({
       });
     });
     notify("Added a new scene");
+  };
+
+  const removeScene = async (target: Scene) => {
+    const label = target.title || `Scene ${scenes.indexOf(target) + 1}`;
+    if (!window.confirm(`Remove "${label}" and its takes? Other scenes are kept.`)) return;
+    await run(`delete-${target.id}`, () => api.deleteScene(target.id));
+    notify(`Removed ${label}`);
   };
 
   const generateRef = async (element: Element) => {
@@ -1261,6 +1269,20 @@ export default function StudioWorkspace({
                     <div className="sv-scene-meta mono">
                       <span className="sv-muted">{rowMeta.beat || "scene"}</span>
                       <span className="sv-muted">{row.duration}s</span>
+                      <button
+                        type="button"
+                        className="sv-scene-remove"
+                        title="Remove scene"
+                        aria-label={`Remove scene ${index + 1}`}
+                        draggable={false}
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          void removeScene(row);
+                        }}
+                        onMouseDown={(event) => event.stopPropagation()}
+                      >
+                        <Trash2 size={11} />
+                      </button>
                     </div>
                     <div className="sv-scene-title">{row.title || `Scene ${index + 1}`}</div>
                     <div className="sv-scene-pills">

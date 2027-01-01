@@ -6,6 +6,7 @@ import {
   listSkills,
   queueStudioOp,
   readSkills,
+  renderEntries,
   studio,
   studioView,
   type PendingOpKind,
@@ -161,6 +162,15 @@ export function toolDefinitions(): ToolDefinition[] {
       },
     },
     {
+      name: "delete_scene",
+      description: "Delete one or more scenes and their takes. Other scenes keep their prompts and takes. Applied when the reply finishes.",
+      parameters: {
+        type: "object",
+        properties: { sceneIds: { type: "array", items: { type: "string" } } },
+        required: ["sceneIds"],
+      },
+    },
+    {
       name: "generate_takes",
       description:
         "Generate video takes (8 credits per second) for approved scenes only. Refused for draft prompts; never call unless the user asks.",
@@ -180,7 +190,7 @@ export function toolDefinitions(): ToolDefinition[] {
     },
     {
       name: "render_cut",
-      description: "Build the final cut in the current scene order with ffmpeg-skill and run its quality check.",
+      description: "Build the final cut now in the current scene order with ffmpeg-skill and run its quality check. Fails with an actionable error when a take is missing.",
       parameters: {
         type: "object",
         properties: { captions: { type: "string" }, aspect: { type: "string" } },
@@ -188,7 +198,7 @@ export function toolDefinitions(): ToolDefinition[] {
     },
     {
       name: "studio",
-      description: "Read-only studio data. Actions: project.get, elements.list, scenes.list. Use plan_film, update_scene or reorder_scenes for edits.",
+      description: "Read-only studio data. Actions: project.get, elements.list, scenes.list. Use plan_film, update_scene, reorder_scenes or delete_scene for edits.",
       parameters: {
         type: "object",
         properties: {
@@ -340,6 +350,14 @@ export async function executeTool(name: string, args: Record<string, unknown>): 
       queueStudioOp("scenes.reorder", { sceneIds });
       return `queued reorder_scenes (${sceneIds.length} scenes); applied when this reply finishes.`;
     }
+    case "delete_scene": {
+      const requested = Array.isArray(args.sceneIds) ? args.sceneIds.map(String) : [];
+      const known = new Set((studio()?.scenes ?? []).map((scene) => scene.id));
+      const sceneIds = requested.filter((id) => known.has(id));
+      if (sceneIds.length === 0) return "delete_scene: no matching scenes. Read get_project for current scene IDs.";
+      queueStudioOp("scenes.delete", { sceneIds });
+      return `queued delete_scene for ${sceneIds.length} scene(s) and their takes; applied when this reply finishes. Other scenes are untouched.`;
+    }
     case "generate_takes": {
       const ids = Array.isArray(args.sceneIds) ? args.sceneIds.map(String) : [];
       const snap = studio();
@@ -364,11 +382,35 @@ export async function executeTool(name: string, args: Record<string, unknown>): 
       return `exit ${result.code}\n${result.output || "(no output)"}`;
     }
     case "render_cut": {
-      queueStudioOp("cut.render", {
-        captions: args.captions ? String(args.captions) : undefined,
-        aspect: args.aspect ? String(args.aspect) : undefined,
-      });
-      return "queued render_cut in current scene order with ffmpeg-skill check; applied when this reply finishes.";
+      const snap = studio();
+      if (!snap) return "render_cut: no project context yet";
+      const takes = snap.takes ?? [];
+      const entries = [...snap.scenes]
+        .sort((a, b) => a.order - b.order)
+        .flatMap((scene) => {
+          if (scene.promptStatus !== "approved") return [];
+          const keeper = takes.find(
+            (take) => take.sceneId === scene.id && take.selected && take.status === "completed" && take.videoPath,
+          );
+          if (!keeper?.videoPath) return [];
+          return [{ path: keeper.videoPath, in: 0, out: scene.duration }];
+        });
+      if (entries.length === 0) {
+        return "render_cut: no approved scenes with selected completed takes. Generate/select a keeper first.";
+      }
+      try {
+        const result = await renderEntries(entries, `generated/cuts/${snap.project.id}.mp4`);
+        queueStudioOp("cut.render", {
+          completed: true,
+          output: result.path,
+          check: result.check,
+          captions: args.captions ? String(args.captions) : undefined,
+          aspect: args.aspect ? String(args.aspect) : undefined,
+        });
+        return `rendered ${entries.length} scene(s) to ${result.path}.`;
+      } catch (error) {
+        return `render_cut failed: ${error instanceof Error ? error.message : String(error)}`;
+      }
     }
     case "studio": {
       const action = String(args.action ?? "");

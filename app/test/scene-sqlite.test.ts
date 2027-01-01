@@ -42,6 +42,7 @@ test("create project, elements, scenes and takes", () => {
   expect(take.takeNo).toBe(1);
   repo.patchTake(take.id, { status: "completed", videoPath: "/tmp/take.mp4" });
   repo.selectTake(scene.id, take.id);
+  repo.patchScene(scene.id, { promptStatus: "approved" });
   const cut = repo.buildCut(project.id);
   expect(cut.entries).toHaveLength(1);
   expect(repo.getCut(project.id)?.entries[0].takeId).toBe(take.id);

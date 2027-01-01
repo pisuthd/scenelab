@@ -1,5 +1,5 @@
 import { beforeEach, expect, test } from "vitest";
-import { generateImage, MediaError, pollVideo, submitVideo } from "../src/media.js";
+import { generateImage, MediaError, pollVideo, renderConcat, submitVideo } from "../src/media.js";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -71,4 +71,10 @@ test("generateImage generates and edits", async () => {
 test("media calls require keys", async () => {
   delete process.env.MODEL_API_KEY;
   await expect(submitVideo({ prompt: "x" })).rejects.toThrow(/MODEL_API_KEY/);
+});
+
+test("renderConcat rejects missing media before calling ffmpeg", async () => {
+  await expect(
+    renderConcat([{ path: "generated/takes/definitely-missing.mp4", in: 0, out: 1 }], "generated/cuts/test.mp4"),
+  ).rejects.toMatchObject({ status: 400 });
 });

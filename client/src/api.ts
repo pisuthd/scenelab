@@ -202,6 +202,7 @@ export const api = {
     request<Scene>(`/projects/${id}/scenes`, { method: "POST", body: JSON.stringify(body) }),
   patchScene: (id: string, body: Record<string, unknown>) =>
     request<Scene>(`/scenes/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  deleteScene: (id: string) => request<{ ok: boolean }>(`/scenes/${id}`, { method: "DELETE" }),
   elements: (id: string) => request<Element[]>(`/projects/${id}/elements`),
   allElements: () => request<Element[]>("/elements"),
   patchElement: (id: string, body: Record<string, unknown>) =>

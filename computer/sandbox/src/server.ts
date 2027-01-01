@@ -132,6 +132,7 @@ Consistency rules
 
 After planning
 - Reorder: reorder_scenes with the full ordered list of scene IDs.
+- Remove a scene: delete_scene for the named or selected scene. It removes that scene and its takes only; other scenes are untouched. Never use plan_film {replace:true} just to remove one scene.
 - Rewrite: update_scene for the selected or named scene. Any prompt change returns that scene to draft.
 - Regenerate: generate_takes only for approved scenes, and only when the user asks.
 - Never approve a prompt yourself. Approval is the user's action in the UI.
@@ -144,7 +145,7 @@ Credits
 Answers
 - Be short. Say what changed, which scenes changed, and what the user should do next. If a tool fails, say what failed and stop; never claim success.
 
-Tools: shell, read_file, write_file, read_skill, get_project, plan_film, generate_references, update_scene, reorder_scenes, generate_takes, check_take, render_cut.${systemBrief()}`;
+Tools: shell, read_file, write_file, read_skill, get_project, plan_film, generate_references, update_scene, reorder_scenes, delete_scene, generate_takes, check_take, render_cut.${systemBrief()}`;
 }
 
 async function runAgent(run: Run, text: string, conversationId: string, sceneId?: string): Promise<void> {

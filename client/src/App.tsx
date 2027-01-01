@@ -249,7 +249,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     setCut(await api.cut(projectId).catch(() => undefined));
     setSandbox(await api.sandbox(userId));
     setOverview(await api.overview().catch(() => null));
-    setSelectedScene((current) => current || sc[0]?.id || "");
+    setSelectedScene((current) => (current && sc.some((row) => row.id === current) ? current : sc[0]?.id || ""));
     return sc;
   };
 
