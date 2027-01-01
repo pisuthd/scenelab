@@ -153,7 +153,7 @@ export default function App() {
         <Route path="templates" element={<DashboardTemplatesPage />} />
         <Route path="elements" element={<DashboardCastPage userId={userId} />} />
         <Route path="community" element={<DashboardCommunityPage />} />
-        <Route path="settings" element={<DashboardSettingsPage user={user} />} />
+        <Route path="settings" element={<DashboardSettingsPage user={user} onSaveName={onSaveName} />} />
       </Route>
       <Route path="/trash" element={<TrashPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/sandbox" element={<SandboxPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />

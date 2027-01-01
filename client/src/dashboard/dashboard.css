@@ -240,6 +240,78 @@
   background: #18151a;
 }
 
+.dash-studio-main {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.dash-studio-orb {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #ec4899, #f05e6a 50%, #fb923c);
+  box-shadow: 0 0 18px -4px rgba(236, 72, 153, 0.7);
+}
+
+.dash-studio-orb-face {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: #1a141c;
+}
+
+.dash-studio-orb-face i {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: #fff;
+}
+
+.dash-studio-orb-dot {
+  position: absolute;
+  right: -2px;
+  bottom: -2px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid #141419;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dash-studio-info {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dash-studio-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dash-studio-phase {
+  font-family: "JetBrains Mono", monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dash-studio-copy {
+  margin-top: 2px;
+  color: var(--dash-muted);
+  font-size: 10px;
+  line-height: 1.45;
+}
+
 .dash-status {
   display: inline-flex;
   align-items: center;
@@ -1626,6 +1698,291 @@
   flex-wrap: wrap;
   gap: 7px;
   margin-top: 16px;
+}
+
+.dash-settings-title-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.dash-settings-title-row .dash-settings-icon {
+  margin-bottom: 0;
+}
+
+.dash-settings-profile {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.dash-settings-avatar {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  flex: none;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #8a5a2b, #3a2a1c);
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.dash-settings-name-field {
+  flex: 1;
+  min-width: 0;
+}
+
+.dash-settings-name-field label {
+  display: block;
+  color: var(--dash-muted);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dash-settings-name-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.dash-settings-name-row input {
+  flex: 1;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.dash-settings-name-row .dash-btn {
+  height: 32px;
+  flex: none;
+}
+
+.dash-saved {
+  margin: 4px 0 0;
+  color: #8ddbb5;
+  font-size: 11px;
+}
+
+.dash-settings-rows {
+  display: grid;
+  gap: 8px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--dash-line);
+}
+
+.dash-settings-rows > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12px;
+}
+
+.dash-settings-rows span {
+  color: var(--dash-muted);
+}
+
+.dash-settings-rows strong {
+  overflow: hidden;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dash-settings-label {
+  display: block;
+  color: var(--dash-muted);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.dash-settings-credit-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dash-settings-credit-head strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+}
+
+.dash-settings-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 8px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--dash-muted);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dash-settings-progress {
+  height: 8px;
+  margin-top: 16px;
+}
+
+.dash-settings-credit-meta {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 6px;
+  color: var(--dash-muted);
+  font-size: 11px;
+}
+
+.dash-settings-note {
+  margin-top: 14px;
+  padding: 8px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.03);
+  color: var(--dash-muted);
+  font-size: 11px;
+}
+
+.dash-settings-studio {
+  grid-column: 1 / -1;
+}
+
+.dash-settings-studio-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dash-settings-studio-id {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  min-width: 0;
+}
+
+.dash-settings-orb {
+  width: 44px;
+  height: 44px;
+}
+
+.dash-settings-orb .dash-studio-orb-face {
+  width: 36px;
+  height: 36px;
+  gap: 5px;
+}
+
+.dash-settings-studio-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.dash-settings-studio-title h2 {
+  font-size: 15px;
+}
+
+.dash-settings-studio-id p {
+  max-width: 560px;
+  margin-top: 4px;
+  color: var(--dash-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.dash-setting-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border: 1px solid color-mix(in srgb, currentColor 30%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, currentColor 10%, transparent);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.dash-setting-status i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.dash-settings-specs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 16px;
+}
+
+.dash-settings-specs > div {
+  padding: 10px 12px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.025);
+}
+
+.dash-settings-specs span {
+  display: block;
+  color: var(--dash-muted);
+  font-family: "JetBrains Mono", monospace;
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dash-settings-specs strong {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dash-settings-details {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.dash-settings-empty {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px dashed rgba(255, 255, 255, 0.12);
+  border-radius: 12px;
+  color: var(--dash-muted);
+  font-size: 12px;
+}
+
+@media (max-width: 760px) {
+  .dash-settings-specs {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 /* Empty states */

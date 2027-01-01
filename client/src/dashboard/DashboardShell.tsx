@@ -6,7 +6,6 @@ import {
   Layers,
   LayoutGrid,
   Settings,
-  Sparkles,
   Users,
 } from "lucide-react";
 import { Link, useLocation, useOutlet } from "react-router-dom";
@@ -151,11 +150,10 @@ export default function DashboardShell({
           <div className="dash-card dash-credits">
             <div className="dash-card-head">
               <span>Credits</span>
-              <Sparkles size={14} />
             </div>
             <div className="dash-credit-line">
               <strong>${(user.creditCents / 100).toFixed(2)}</strong>
-              <span>of $1.00 free</span>
+              <span>of $1.00</span>
             </div>
             <div className="dash-progress" aria-label="Remaining free credits">
               <i style={{ width: `${creditPercent}%` }} />
@@ -164,16 +162,22 @@ export default function DashboardShell({
           </div>
 
           <Link to="/settings" className="dash-card dash-studio-card">
-            <div className="dash-card-head">
-              <span>Private studio</span>
-              <span className={`dash-status dash-status-${phase}`}>
-                <i />
-                {phase}
+            <div className="dash-studio-main">
+              <span className="dash-studio-orb" aria-hidden="true">
+                <span className="dash-studio-orb-face">
+                  <i />
+                  <i />
+                </span>
+                <i className={`dash-studio-orb-dot dash-status-${phase}`} />
+              </span>
+              <span className="dash-studio-info">
+                <strong className="dash-studio-title">Private studio</strong>
+                <span className={`dash-studio-phase dash-status-${phase}`}>{phase}</span>
+                <span className="dash-studio-copy">
+                  {sandbox ? "Your director is ready to plan." : "No studio yet - one boots when you create."}
+                </span>
               </span>
             </div>
-            <p className="dash-card-note">
-              {sandbox ? sandbox.machineId.slice(0, 18) : "No studio yet - one boots when you create."}
-            </p>
           </Link>
         </div>
       </aside>

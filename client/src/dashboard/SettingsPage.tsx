@@ -1,25 +1,51 @@
 import { useEffect, useState } from "react";
-import { CreditCard, Loader2, Pause, Play, Power, RefreshCw, Server } from "lucide-react";
-import { api, type Overview, type SandboxRow, type SessionUser } from "../api";
+import { CreditCard, Loader2, Pause, Play, Power, RefreshCw, Server, Sparkles } from "lucide-react";
+import { api, type SandboxRow, type SessionUser, type SystemStatus } from "../api";
+import { updatedLabel } from "./visuals";
 
-export default function SettingsPage({ user }: { user: SessionUser }) {
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+function displayName(user: SessionUser): string {
+  const name = user.name?.trim();
+  if (name) return capitalize(name);
+  const local = user.email.split("@")[0] || "creator";
+  return capitalize(local);
+}
+
+export default function SettingsPage({
+  user,
+  onSaveName,
+}: {
+  user: SessionUser;
+  onSaveName: (name: string) => Promise<void>;
+}) {
   const [row, setRow] = useState<SandboxRow | null>(null);
-  const [overview, setOverview] = useState<Overview | null>(null);
+  const [platform, setPlatform] = useState<SystemStatus["platform"] | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  const [name, setName] = useState(user.name ?? "");
+  const [savingName, setSavingName] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const [nameSaved, setNameSaved] = useState(false);
 
   const load = async () => {
-    const [sandbox, all] = await Promise.all([
+    const [sandbox, status] = await Promise.all([
       api.sandbox(user.id),
-      api.overview().catch(() => null),
+      api.status().catch(() => null),
     ]);
     setRow(sandbox);
-    setOverview(all);
+    if (status) setPlatform(status.platform);
   };
 
   useEffect(() => {
     void load().catch((cause) => setError(cause instanceof Error ? cause.message : String(cause)));
   }, [user.id]);
+
+  useEffect(() => {
+    setName(user.name ?? "");
+  }, [user.name]);
 
   const run = async (key: string, action: () => Promise<unknown>) => {
     setBusy(key);
@@ -35,15 +61,38 @@ export default function SettingsPage({ user }: { user: SessionUser }) {
     }
   };
 
+  const saveName = async () => {
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setNameError("Name cannot be empty");
+      return;
+    }
+    setSavingName(true);
+    setNameError("");
+    setNameSaved(false);
+    try {
+      await onSaveName(trimmed);
+      setNameSaved(true);
+    } catch (cause) {
+      setNameError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setSavingName(false);
+    }
+  };
+
   const phase = row?.phase ?? "idle";
   const canBoot = !row || phase === "terminated" || phase === "stopped";
+  const specs = platform?.sandbox ?? { vcpu: 1, memoryMiB: 512, mediaDiskGiB: 1 };
+  const idleMinutes = platform?.idleMinutes ?? 15;
+  const creditDollars = (user.creditCents / 100).toFixed(2);
+  const creditPercent = Math.max(4, Math.min(100, (user.creditCents / 100) * 100));
 
   return (
     <>
       <section className="dash-page-head">
         <div>
           <h1>Settings</h1>
-          <p>Your account, free credits and private studio.</p>
+          <p>Your profile, credits and private Virtax studio.</p>
         </div>
       </section>
 
@@ -51,42 +100,129 @@ export default function SettingsPage({ user }: { user: SessionUser }) {
 
       <div className="dash-settings-grid">
         <section className="dash-settings-card">
-          <div className="dash-settings-icon">
-            <CreditCard size={18} />
+          <div className="dash-settings-title-row">
+            <span className="dash-settings-icon">
+              <CreditCard size={18} />
+            </span>
+            <h2>Account</h2>
           </div>
-          <h2>Account</h2>
-          <p>
-            {(() => {
-              const name = user.name?.trim() || user.email.split("@")[0] || "creator";
-              return name.charAt(0).toUpperCase() + name.slice(1);
-            })()}
-          </p>
-          <span>{user.email}</span>
-          <div className="dash-setting-line">
-            <span>Free credits</span>
-            <strong>${(user.creditCents / 100).toFixed(2)}</strong>
+
+          <div className="dash-settings-profile">
+            <span className="dash-settings-avatar" aria-hidden="true">
+              {displayName(user).slice(0, 1)}
+            </span>
+            <div className="dash-settings-name-field">
+              <label htmlFor="settings-name">Display name</label>
+              <div className="dash-settings-name-row">
+                <input
+                  id="settings-name"
+                  value={name}
+                  maxLength={60}
+                  onChange={(event) => {
+                    setName(event.target.value);
+                    setNameSaved(false);
+                    setNameError("");
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") void saveName();
+                  }}
+                />
+                <button
+                  type="button"
+                  className="dash-btn dash-btn-primary"
+                  disabled={savingName || !name.trim()}
+                  onClick={() => void saveName()}
+                >
+                  {savingName ? "Saving..." : "Save"}
+                </button>
+              </div>
+              {nameError ? <p className="dash-error">{nameError}</p> : null}
+              {nameSaved ? <p className="dash-saved">Saved</p> : null}
+            </div>
           </div>
-          <div className="dash-progress">
-            <i style={{ width: `${Math.max(4, Math.min(100, (user.creditCents / 100) * 100))}%` }} />
+
+          <div className="dash-settings-rows">
+            <div>
+              <span>Email</span>
+              <strong>{user.email}</strong>
+            </div>
+            <div>
+              <span>User ID</span>
+              <strong className="dash-mono">{user.id}</strong>
+            </div>
           </div>
-          <p className="dash-card-note">Top-ups are coming soon.</p>
         </section>
 
         <section className="dash-settings-card">
-          <div className="dash-settings-icon">
-            <Server size={18} />
+          <div className="dash-settings-title-row">
+            <span className="dash-settings-icon">
+              <Sparkles size={18} />
+            </span>
+            <h2>Credits</h2>
           </div>
-          <div className="dash-settings-head">
-            <h2>Private studio</h2>
-            <span className={`dash-status dash-status-${phase}`}>
+
+          <div className="dash-settings-credit-head">
+            <div>
+              <span className="dash-settings-label">Balance</span>
+              <strong>${creditDollars}</strong>
+            </div>
+            <span className="dash-settings-chip">Welcome credit</span>
+          </div>
+          <div className="dash-progress dash-settings-progress" aria-label="Remaining welcome credits">
+            <i style={{ width: `${creditPercent}%` }} />
+          </div>
+          <div className="dash-settings-credit-meta">
+            <span>${creditDollars} left</span>
+            <span>$1.00 welcome</span>
+          </div>
+          <p className="dash-settings-note">Top-ups are coming soon.</p>
+        </section>
+
+        <section className="dash-settings-card dash-settings-studio">
+          <div className="dash-settings-studio-head">
+            <div className="dash-settings-studio-id">
+              <span className="dash-studio-orb dash-settings-orb" aria-hidden="true">
+                <span className="dash-studio-orb-face">
+                  <i />
+                  <i />
+                </span>
+                <i className={`dash-studio-orb-dot dash-status-${phase}`} />
+              </span>
+              <div>
+                <div className="dash-settings-studio-title">
+                  <h2>Private studio</h2>
+                  <span className="dash-settings-chip">Virtax microVM</span>
+                </div>
+                <p>Your own Virtax microVM — it wakes in seconds, keeps your media disk, and sleeps when idle.</p>
+              </div>
+            </div>
+            <span className={`dash-setting-status dash-status-${phase}`}>
               <i />
               {phase}
             </span>
           </div>
-          {!row ? (
-            <p>No studio yet. It boots automatically when you create your first film.</p>
-          ) : (
-            <dl className="dash-sandbox-list">
+
+          <div className="dash-settings-specs">
+            <div>
+              <span>Compute</span>
+              <strong>{specs.vcpu} vCPU · {specs.memoryMiB} MiB</strong>
+            </div>
+            <div>
+              <span>Media disk</span>
+              <strong>{specs.mediaDiskGiB} GiB CoW</strong>
+            </div>
+            <div>
+              <span>Last active</span>
+              <strong>{row ? updatedLabel(row.lastUsedAt ?? row.updatedAt) : "—"}</strong>
+            </div>
+            <div>
+              <span>Idle sleep</span>
+              <strong>{idleMinutes} min</strong>
+            </div>
+          </div>
+
+          {row ? (
+            <dl className="dash-sandbox-list dash-settings-details">
               <div>
                 <dt>Machine</dt>
                 <dd>{row.machineId}</dd>
@@ -104,7 +240,10 @@ export default function SettingsPage({ user }: { user: SessionUser }) {
                 <dd>{new Date(row.updatedAt).toLocaleString()}</dd>
               </div>
             </dl>
+          ) : (
+            <p className="dash-settings-empty">No studio yet. It boots automatically when you create your first film.</p>
           )}
+
           <div className="dash-settings-actions">
             <button
               type="button"
@@ -152,11 +291,6 @@ export default function SettingsPage({ user }: { user: SessionUser }) {
               Refresh
             </button>
           </div>
-          {overview ? (
-            <p className="dash-card-note">
-              Cluster: {overview.machines.length} machines · {overview.disks.length} disks · {overview.ports.length} ports
-            </p>
-          ) : null}
         </section>
       </div>
     </>
