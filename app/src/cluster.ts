@@ -174,39 +174,32 @@ export async function ensureAdminAccess(config: AppConfig): Promise<string | und
   }
   if (!groupId) return undefined;
 
-  const permissions = await run(
-    'aws',
-    [
-      'ec2',
-      'describe-security-groups',
-      '--region',
-      config.region,
-      '--group-ids',
-      groupId,
-      '--query',
-      'SecurityGroups[0].IpPermissions',
-      '--output',
-      'json',
-    ],
-  );
-  if (permissions.code === 0) {
-    const allowed = permissions.stdout.includes(cidr);
-    if (allowed) return cidr;
-  }
-
-  const rule = JSON.stringify([
+  const rules = [
     { IpProtocol: 'tcp', FromPort: 22, ToPort: 22, IpRanges: [{ CidrIp: cidr, Description: 'operator' }] },
     { IpProtocol: 'tcp', FromPort: 7400, ToPort: 7480, IpRanges: [{ CidrIp: cidr, Description: 'operator' }] },
-  ]);
-  const authorized = await run(
-    'aws',
-    ['ec2', 'authorize-security-group-ingress', '--region', config.region, '--group-id', groupId, '--ip-permissions', rule],
-  );
-  if (authorized.code !== 0) {
-    console.warn(`could not allow ${cidr}: ${authorized.stderr.trim()}`);
-  } else {
-    console.log(`allowed operator IP ${cidr} into ${groupName}`);
+    // The API server proxies sandbox traffic through the public ingress port range.
+    { IpProtocol: 'tcp', FromPort: 30000, ToPort: 32767, IpRanges: [{ CidrIp: cidr, Description: 'operator sandbox ports' }] },
+  ];
+  // Authorize one rule at a time so an existing rule does not block the others.
+  let added = false;
+  for (const rule of rules) {
+    const authorized = await run('aws', [
+      'ec2',
+      'authorize-security-group-ingress',
+      '--region',
+      config.region,
+      '--group-id',
+      groupId,
+      '--ip-permissions',
+      JSON.stringify([rule]),
+    ]);
+    if (authorized.code === 0) {
+      added = true;
+    } else if (!/Duplicate/i.test(authorized.stderr)) {
+      console.warn(`could not allow ${cidr} port ${rule.FromPort}: ${authorized.stderr.trim()}`);
+    }
   }
+  if (added) console.log(`allowed operator IP ${cidr} into ${groupName}`);
   return cidr;
 }
 

@@ -6,6 +6,7 @@ import { HttpError } from "./errors.js";
 import * as sb from "./sandboxes.js";
 import { listTimings } from "./timings.js";
 import { authRouter, currentUser } from "./auth.js";
+import { communityRouter } from "./shares.js";
 import { studioRouter } from "./studio.js";
 import { studioMediaRouter } from "./studioMedia.js";
 
@@ -96,19 +97,42 @@ api.get(
   }),
 );
 
+function withOverviewDeadline<T>(promise: Promise<T>, ms = 3000): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error("virtax control API timed out")), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 api.get(
   "/overview",
   wrap(async (req) => {
     if (!currentUser(req)) requireAdmin(req);
-    const [machines, disks, points, networks, hosts, ports] = await Promise.all([
+    const calls: Array<Promise<unknown>> = [
       p.listMachines(config),
       p.listDisks(config),
       p.listPoints(config),
       p.listNetworks(config),
       p.listHosts(config),
       p.listPorts(config),
-    ]);
-    return { machines, disks, points, networks, hosts, ports };
+    ];
+    const results = await Promise.allSettled(calls.map((call) => withOverviewDeadline(call)));
+    const pick = <T>(index: number): T[] =>
+      results[index]?.status === "fulfilled" ? (results[index].value as T[]) : [];
+    const unavailable = results.some((result) => result.status === "rejected");
+    return {
+      machines: pick(0),
+      disks: pick(1),
+      points: pick(2),
+      networks: pick(3),
+      hosts: pick(4),
+      ports: pick(5),
+      ...(unavailable ? { unavailable: true } : {}),
+    };
   }),
 );
 
@@ -333,9 +357,7 @@ api.post(
 api.get(
   "/sandboxes/:userId",
   wrap(async (req) => {
-    const row = await sb.statusSandbox(resolveUserId(req));
-    if (!row) throw new HttpError(404, "no sandbox");
-    return row;
+    return (await sb.statusSandbox(resolveUserId(req))) ?? null;
   }),
 );
 
@@ -441,5 +463,6 @@ api.post(
 );
 
 api.use("/auth", authRouter);
+api.use(communityRouter);
 api.use(studioRouter);
 api.use(studioMediaRouter);

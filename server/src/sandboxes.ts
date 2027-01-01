@@ -5,7 +5,25 @@ import { MiB } from "virtax";
 import { parseClusterToml } from "../../app/src/cluster.js";
 import * as p from "../../app/src/primitives.js";
 import { config } from "./config.js";
+import { HttpError } from "./errors.js";
 import { recordTiming } from "./timings.js";
+
+function withDeadline<T>(promise: Promise<T>, ms = 3000, label = "virtax control API"): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms}ms`)), ms);
+    timer.unref?.();
+  });
+  return Promise.race([promise, timeout]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+function isMissingMachineError(error: unknown): boolean {
+  return /not found|404|no such machine|unknown machine|machine does not exist/i.test(
+    error instanceof Error ? error.message : String(error),
+  );
+}
 
 export interface SandboxRow {
   userId: string;
@@ -382,16 +400,25 @@ function saveTemplate(row: TemplateRow): void {
 
 async function ensureTemplate(image: string): Promise<string> {
   const existing = readTemplate();
-  if (existing && existing.image === image) return existing.diskId;
-  const previous = readTemplate();
+  const disks = await p.listDisks(config);
+  if (existing && existing.image === image) {
+    const found = disks.find((disk) => disk.id === existing.diskId);
+    if (found) return existing.diskId;
+    console.warn(`template disk ${existing.diskId} is gone; looking for another sandbox-template disk`);
+  }
+  // Reuse the golden disk if another server instance or deploy rebuilt it.
+  const reusable = disks.find((disk) => (disk.name ?? "") === "sandbox-template" && disk.ready !== false);
+  if (reusable) {
+    saveTemplate({ image, diskId: reusable.id, createdAt: new Date().toISOString() });
+    return reusable.id;
+  }
   const disk = await p.diskFromImage(config, image, "sandbox-template", registryCredentials(image));
   saveTemplate({ image, diskId: disk.id, createdAt: new Date().toISOString() });
   // The pull leaves an unnamed disk; drop the previous build so repeated redeploys do not leak.
-  if (previous?.diskId && previous.diskId !== disk.id) {
-    await p.removeDisk(config, previous.diskId).catch(() => undefined);
+  if (existing?.diskId && existing.diskId !== disk.id) {
+    await p.removeDisk(config, existing.diskId).catch(() => undefined);
   }
   // Drop template disks left behind by earlier builds of the same name.
-  const disks = await p.listDisks(config);
   for (const item of disks) {
     if ((item.name ?? "") === "sandbox-template" && item.id !== disk.id) {
       await p.removeDisk(config, item.id).catch(() => undefined);
@@ -407,20 +434,44 @@ function registryCredentials(image: string): { username: string; password: strin
   return { username: process.env.SCENELAB_GHCR_USERNAME ?? "pisuthd", password };
 }
 
+/** Bring a stopped or hibernated machine back up and re-apply its agent config. */
+async function reviveRow(row: SandboxRow, phase: string): Promise<SandboxRow> {
+  if (phase === "hibernated") return wakeIfHibernated(row);
+  if (phase === "stopped") {
+    await p.startMachine(config, row.machineId);
+    if (row.endpoint) {
+      await configure(row.endpoint, row.userId, row.token).catch((error) =>
+        console.warn(`configure after start failed for ${row.userId}: ${String(error)}`),
+      );
+    }
+    return storePhase(row, "running");
+  }
+  return row;
+}
+
 export async function bootSandbox(userId: string): Promise<SandboxRow> {
   const started = Date.now();
   const rows = loadRows();
   const existing = rows[userId];
   if (existing) {
-    const machine = await p.getMachine(config, existing.machineId).catch(() => undefined);
+    let machine: Awaited<ReturnType<typeof p.getMachine>> | undefined;
+    try {
+      machine = await withDeadline(p.getMachine(config, existing.machineId));
+    } catch (error) {
+      if (!isMissingMachineError(error)) {
+        throw new HttpError(503, `sandbox control API unavailable: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    }
     if (machine) {
       const row = { ...existing, phase: machine.phase, updatedAt: new Date().toISOString() };
       rows[userId] = row;
       saveRows(rows);
-      await wakeIfHibernated(row);
-      const warm = loadRows()[userId] ?? row;
-      recordTiming("boot", Date.now() - started, { warm: true });
-      return touch(warm);
+      const awake = await reviveRow(row, machine.phase);
+      recordTiming("boot", Date.now() - started, {
+        warm: machine.phase === "running",
+        restarted: machine.phase === "stopped",
+      });
+      return touch(loadRows()[userId] ?? awake);
     }
   }
 
@@ -460,48 +511,60 @@ export async function bootSandbox(userId: string): Promise<SandboxRow> {
     disks: refsDiskId ? [{ name: "refs", disk: refsDiskId, mountAt: "/srv/computer/workspace" }] : undefined,
   });
 
-  if (refsDiskId) {
-    // The media disk is formatted root-owned; the sandbox runs as node (uid 1000).
-    await p
-      .execMachine(config, machine.id, ["chown", "-R", "1000:1000", "/srv/computer/workspace"])
-      .then(() => undefined)
-      .catch((error) => console.warn(`chown refs disk failed: ${String(error)}`));
+  let portId: string | undefined;
+  try {
+    if (refsDiskId) {
+      // The media disk is formatted root-owned; the sandbox runs as node (uid 1000).
+      await p
+        .execMachine(config, machine.id, ["chown", "-R", "1000:1000", "/srv/computer/workspace"])
+        .then(() => undefined)
+        .catch((error) => console.warn(`chown refs disk failed: ${String(error)}`));
+    }
+
+    const port = await p.allocatePort(
+      config,
+      process.env.SCENELAB_SANDBOX_RANGE ?? "ports",
+      { machine: machine.id, net: "eth0", port: 8080 },
+      `sandbox-${safe}`,
+    );
+    portId = port.id;
+    const host = ingressHost();
+    if (!host) throw new Error("no ingress host: set SCENELAB_INGRESS_PUBLIC_IP or run from cluster.toml");
+    const endpoint = `http://${host}:${port.port}`;
+    await configure(endpoint, userId, token);
+
+    const row: SandboxRow = {
+      userId,
+      machineId: machine.id,
+      name: machine.name ?? `sandbox-${safe}`,
+      network,
+      portId: port.id,
+      endpoint,
+      refsDiskId,
+      token,
+      phase: "running",
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
+    };
+    rows[userId] = row;
+    saveRows(rows);
+    recordTiming("boot", Date.now() - started, { warm: false });
+    return row;
+  } catch (error) {
+    // A failed first boot must not leave a machine holding the refs disk.
+    if (portId) await p.releasePort(config, portId).catch(() => undefined);
+    await p.stopMachine(config, machine.id).catch(() => undefined);
+    await p.removeMachine(config, machine.id, "boot").catch(() => undefined);
+    throw error;
   }
-
-  const port = await p.allocatePort(
-    config,
-    process.env.SCENELAB_SANDBOX_RANGE ?? "ports",
-    { machine: machine.id, net: "eth0", port: 8080 },
-    `sandbox-${safe}`,
-  );
-  const host = ingressHost();
-  if (!host) throw new Error("no ingress host: set SCENELAB_INGRESS_PUBLIC_IP or run from cluster.toml");
-  const endpoint = `http://${host}:${port.port}`;
-  await configure(endpoint, userId, token);
-
-  const row: SandboxRow = {
-    userId,
-    machineId: machine.id,
-    name: machine.name ?? `sandbox-${safe}`,
-    network,
-    portId: port.id,
-    endpoint,
-    refsDiskId,
-    token,
-    phase: "running",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
-  rows[userId] = row;
-  saveRows(rows);
-  recordTiming("boot", Date.now() - started, { warm: false });
-  return row;
 }
 
 export async function statusSandbox(userId: string): Promise<SandboxRow | undefined> {
   const row = loadRows()[userId];
   if (!row) return undefined;
-  const machine = await p.getMachine(config, row.machineId).catch(() => undefined);
+  // The stored row is enough to render the studio; never let a slow/unreachable
+  // control API turn a known sandbox into "no sandbox".
+  const machine = await withDeadline(p.getMachine(config, row.machineId), 2500).catch(() => undefined);
   return machine ? { ...row, phase: machine.phase } : row;
 }
 
@@ -533,17 +596,38 @@ export function touch(row: SandboxRow): SandboxRow {
   return updated;
 }
 
-/** Endpoint for a user, waking the sandbox first if it was hibernated. */
+/** Endpoint for a user, restarting or waking the sandbox first if needed. */
 export async function ensureEndpoint(userId: string): Promise<string> {
   const row = loadRows()[userId];
   if (!row?.endpoint) throw new Error("no sandbox for user");
-  const awake = await wakeIfHibernated(row);
+  let machine: Awaited<ReturnType<typeof p.getMachine>> | undefined;
+  try {
+    machine = await withDeadline(p.getMachine(config, row.machineId));
+  } catch (error) {
+    if (!isMissingMachineError(error)) {
+      throw new HttpError(503, `sandbox control API unavailable: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  if (!machine) {
+    const booted = await bootSandbox(userId);
+    if (!booted.endpoint) throw new Error("sandbox unavailable");
+    return booted.endpoint;
+  }
+  const awake = await reviveRow(row, machine.phase);
   touch(awake);
   return awake.endpoint!;
 }
 
-/** Hibernate sandboxes idle for longer than `idleMinutes` (default SCENELAB_IDLE_MINUTES, 15). */
-export async function hibernateIdleSandboxes(idleMinutes = Number(process.env.SCENELAB_IDLE_MINUTES ?? 15)): Promise<number> {
+function configuredIdleMinutes(): number {
+  const raw = process.env.SCENELAB_IDLE_MINUTES;
+  if (raw === undefined || raw.trim() === "") return 15;
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : 15;
+}
+
+/** Hibernate sandboxes idle for longer than `idleMinutes` (default SCENELAB_IDLE_MINUTES, 15; <=0 disables). */
+export async function hibernateIdleSandboxes(idleMinutes = configuredIdleMinutes()): Promise<number> {
+  if (!Number.isFinite(idleMinutes) || idleMinutes <= 0) return 0;
   const limit = Date.now() - idleMinutes * 60_000;
   let count = 0;
   for (const row of Object.values(loadRows())) {

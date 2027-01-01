@@ -6,6 +6,7 @@ import type { Cut, Element, Project, Scene, Story, StudioDocument, Take, Templat
 import { openRepository } from "./db.js";
 import { currentUser } from "./auth.js";
 import { syncProjectSkills, checkpointProject, restoreProject, projectCheckpoint } from "./sandboxes.js";
+import { remixInfoForUser } from "./shareDb.js";
 import { HttpError } from "./errors.js";
 
 type Handler = (req: Request, res: Response) => Promise<unknown>;
@@ -190,7 +191,11 @@ studioRouter.get("/templates", wrap(async () => listTemplates()));
 
 studioRouter.get(
   "/projects",
-  wrap(async (req) => store.listProjects(sessionUserId(req))),
+  wrap(async (req) => {
+    const userId = sessionUserId(req);
+    const remixes = remixInfoForUser(userId);
+    return store.listProjects(userId).map((project) => ({ ...project, remixOf: remixes[project.id] }));
+  }),
 );
 
 studioRouter.post(
@@ -201,6 +206,7 @@ studioRouter.post(
     if (missing) throw new HttpError(400, `missing ${missing}`);
     const templateId = text(body.templateId);
     const template = templateId ? requireTemplate(templateId) : undefined;
+    const aspectRatio = text(body.aspectRatio);
     return store.createProject({
       userId: sessionUserId(req),
       name: String(body.name),
@@ -208,7 +214,11 @@ studioRouter.post(
       genre: text(body.genre),
       style: text(body.style),
       templateId: template?.id,
-      defaults: template?.defaults,
+      defaults: template
+        ? { ...template.defaults, ...(aspectRatio ? { aspectRatio } : {}) }
+        : aspectRatio
+          ? { aspectRatio, resolution: "720p", duration: 4 }
+          : undefined,
       seed: template?.scaffold,
     });
   }),

@@ -1,3 +1,5 @@
+import * as fs from "node:fs";
+import * as path from "node:path";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { buildScenePrompt } from "../../app/src/scene/prompt.js";
 import type { Element, Project } from "../../app/src/scene/types.js";
@@ -9,6 +11,53 @@ import { HttpError } from "./errors.js";
 import { ownedProject, ownedScene, ownedTake, store } from "./studio.js";
 
 const PRICES = { elementImage: 1, videoPerSecond: 8, render: 0 } as const;
+
+const refCacheDir = process.env.SCENELAB_SERVER_DATA_DIR ?? path.resolve(process.cwd(), "data");
+
+/** Cache generated reference images on the server so thumbnails work when the VM is down. */
+function refCacheFile(userId: string, relative: string): string | undefined {
+  const normalized = relative.replace(/\\/g, "/").replace(/^\.\//, "");
+  if (!normalized || normalized.startsWith("/") || /^[A-Za-z]:/.test(normalized)) return undefined;
+  const parts = normalized.split("/");
+  if (parts.some((part) => part === "" || part === "." || part === "..")) return undefined;
+  if (!/\.(png|jpe?g|webp|gif)$/i.test(normalized)) return undefined;
+  return path.join(refCacheDir, "ref-cache", userId.replace(/[^A-Za-z0-9_-]/g, "") || "user", ...parts);
+}
+
+function contentTypeFor(file: string): string {
+  const ext = path.extname(file).toLowerCase();
+  if (ext === ".png") return "image/png";
+  if (ext === ".jpg" || ext === ".jpeg") return "image/jpeg";
+  if (ext === ".webp") return "image/webp";
+  if (ext === ".gif") return "image/gif";
+  if (ext === ".mp4") return "video/mp4";
+  return "application/octet-stream";
+}
+
+async function cacheRefBuffer(userId: string, relative: string, buffer: Buffer): Promise<void> {
+  const file = refCacheFile(userId, relative);
+  if (!file) return;
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, buffer);
+  } catch {
+    // cache is best-effort
+  }
+}
+
+async function cacheRefFromEndpoint(userId: string, endpoint: string, relative: string): Promise<void> {
+  if (!refCacheFile(userId, relative)) return;
+  try {
+    const url = `${endpoint}/files/${relative.split("/").map(encodeURIComponent).join("/")}`;
+    const response = await fetch(url, { headers: sb.agentHeaders(userId) });
+    if (!response.ok) return;
+    const buffer = Buffer.from(await response.arrayBuffer());
+    if (buffer.length > 8 * 1024 * 1024) return;
+    await cacheRefBuffer(userId, relative, buffer);
+  } catch {
+    // cache is best-effort
+  }
+}
 
 function requireCredit(userId: string, cents: number, reason: string): void {
   const user = findUser(userId);
@@ -268,7 +317,10 @@ async function flushPending(project: Project, endpoint: string): Promise<void> {
             project.userId,
           );
           const relative = String(result.path ?? "");
-          if (relative) store.patchElement(element.id, { refs: [...element.refs, relative] });
+          if (relative) {
+            store.patchElement(element.id, { refs: [...element.refs, relative] });
+            await cacheRefFromEndpoint(project.userId, endpoint, relative);
+          }
         } catch {
           if (charged) {
             const user = findUser(project.userId);
@@ -357,8 +409,9 @@ export const studioMediaRouter = Router();
   "/projects/:id/sync",
   wrap(async (req) => {
     const project = ownedProject(req, req.params.id);
+    // Boot first: a first-ever project must attach its template skills after the VM exists.
+    const endpoint = await endpointFor(project);
     await sb.syncProjectSkills(project).catch(() => undefined);
-    const endpoint = await sb.ensureEndpoint(project.userId);
     await flushPending(project, endpoint);
     await syncContext(endpoint, project);
     return { ok: true, endpoint };
@@ -440,6 +493,7 @@ studioMediaRouter.post(
     );
     const relative = String(result.path ?? "");
     store.patchElement(element.id, { refs: [...element.refs, relative] });
+    if (relative) await cacheRefFromEndpoint(project.userId, endpoint, relative);
     return { ...result, element: store.listElements(project.userId).find((row) => row.id === element.id) };
   }),
 );
@@ -537,6 +591,16 @@ studioMediaRouter.get(
   wrap(async (req, res) => {
     const project = ownedProject(req, req.params.id);
     const relative = String(req.params[0] ?? "");
+    const cached = refCacheFile(project.userId, relative);
+    if (cached && fs.existsSync(cached) && fs.statSync(cached).isFile()) {
+      const data = fs.readFileSync(cached);
+      res.writeHead(200, {
+        "content-type": contentTypeFor(cached),
+        "content-length": data.length,
+        "cache-control": "private, max-age=60",
+      });
+      return res.end(data);
+    }
     const endpoint = await endpointFor(project);
     const upstream = await fetch(`${endpoint}/files/${relative.split("/").map(encodeURIComponent).join("/")}`, {
       headers: sb.agentHeaders(project.userId),
@@ -545,9 +609,18 @@ studioMediaRouter.get(
       res.writeHead(upstream.status);
       return res.end();
     }
-    res.writeHead(upstream.status, {
-      "content-type": upstream.headers.get("content-type") ?? "application/octet-stream",
-    });
+    const upstreamType = upstream.headers.get("content-type") ?? "application/octet-stream";
+    if (cached && upstreamType.startsWith("image/")) {
+      const buffer = Buffer.from(await upstream.arrayBuffer());
+      await cacheRefBuffer(project.userId, relative, buffer);
+      res.writeHead(upstream.status, {
+        "content-type": upstreamType,
+        "content-length": buffer.length,
+        "cache-control": "private, max-age=60",
+      });
+      return res.end(buffer);
+    }
+    res.writeHead(upstream.status, { "content-type": upstreamType });
     const reader = upstream.body.getReader();
     try {
       for (;;) {
@@ -561,4 +634,3 @@ studioMediaRouter.get(
     return res.end();
   }),
 );
-
