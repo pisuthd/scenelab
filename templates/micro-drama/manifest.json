@@ -2,8 +2,9 @@
   "id": "micro-drama",
   "name": "Micro-Drama 15s",
   "description": "Turn a one-line pitch into a 15-second vertical micro-drama using the Script-to-Video production workflow, with a hook, conflict and cliffhanger.",
+  "starterBrief": "Two sisters find a secret letter during a storm and must decide whether to open it.",
   "skills": ["Micro-Drama", "Script-to-Video", "Prompt Writing", "Media Generation", "Composition Delivery"],
-  "defaults": { "aspectRatio": "9:16", "resolution": "720p", "duration": 5 },
+  "defaults": { "aspectRatio": "9:16", "resolution": "720p", "duration": 15 },
   "scaffold": {
     "stories": [{ "title": "Micro-drama", "summary": "" }],
     "scenes": [],

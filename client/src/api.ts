@@ -2,6 +2,7 @@ export interface Template {
   id: string;
   name: string;
   description: string;
+  starterBrief?: string;
   skills: string[];
   defaults: { aspectRatio: string; resolution: string; duration: number };
 }

@@ -145,6 +145,7 @@ export default function ProjectsPage({ userId }: { userId: string }) {
       if (template) {
         setDuration(template.defaults.duration);
         setAspect(template.defaults.aspectRatio);
+        if (template.starterBrief) setBrief(template.starterBrief);
       }
     } else if (!templateId) {
       const first = templates[0];
@@ -166,11 +167,13 @@ export default function ProjectsPage({ userId }: { userId: string }) {
 
   const selectedTemplate = templates.find((template) => template.id === templateId);
   const templateName = (id?: string) => templates.find((template) => template.id === id)?.name ?? id ?? "blank";
+  const durationOptions = DURATIONS.includes(duration) ? DURATIONS : [...DURATIONS, duration].sort((a, b) => a - b);
 
   const chooseTemplate = (template: Template) => {
     setTemplateId(template.id);
     setDuration(template.defaults.duration);
     setAspect(template.defaults.aspectRatio);
+    if (template.starterBrief) setBrief(template.starterBrief);
     briefRef.current?.focus();
   };
 
@@ -319,7 +322,7 @@ export default function ProjectsPage({ userId }: { userId: string }) {
               </select>
             </label>
             <div className="dash-segment" role="group" aria-label="Duration">
-              {DURATIONS.map((value) => (
+              {durationOptions.map((value) => (
                 <button
                   key={value}
                   type="button"

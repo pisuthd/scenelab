@@ -1,9 +1,10 @@
 {
   "id": "product-promo-video",
   "name": "Product Promo Video",
-  "description": "Turn product details and images into a polished commercial that highlights key selling points.",
+  "description": "Turn a product brief and optional images into a polished 15-second commercial that highlights key selling points.",
+  "starterBrief": "Morning sunlight falls on a glass serum bottle with fresh leaves and water droplets.",
   "skills": ["Product Promo Video", "media-generation", "prompt-writing"],
-  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 4 },
+  "defaults": { "aspectRatio": "1:1", "resolution": "720p", "duration": 15 },
   "scaffold": {
     "stories": [{ "title": "Product story", "summary": "" }],
     "scenes": [],

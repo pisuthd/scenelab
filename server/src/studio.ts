@@ -27,6 +27,7 @@ interface TemplateManifest {
   id: string;
   name: string;
   description: string;
+  starterBrief?: string;
   skills: string[];
   defaults: { aspectRatio: string; resolution: string; duration: number };
   scaffold: TemplateSeed;
@@ -59,7 +60,7 @@ export function listTemplates(): Array<TemplateManifest & Record<string, unknown
     try {
       const manifest = JSON.parse(fs.readFileSync(file, "utf8")) as TemplateManifest;
       if (!manifest.id) return [];
-      return [{ ...manifest, ...(records[manifest.id] ?? {}) }];
+      return [{ ...(records[manifest.id] ?? {}), ...manifest }];
     } catch {
       return [];
     }

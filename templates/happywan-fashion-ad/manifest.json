@@ -1,7 +1,8 @@
 {
   "id": "happywan-fashion-ad",
-  "name": "HappyWan Fashion Ad Producer",
-  "description": "Upload product images, brand assets and a script to generate fashion TVCs with a locked visual tone.",
+  "name": "Fashion Ad Producer",
+  "description": "Create a 30-second fashion TVC with a locked visual tone from a brand idea, optional product images and optional script.",
+  "starterBrief": "A midnight streetwear drop shot in a neon-lit alley, bold silhouettes and fabric motion.",
   "skills": [
     "HappyWan Fashion Ad Producer",
     "composition-delivery",
@@ -11,7 +12,7 @@
     "prompt-writing",
     "storyboard-timing"
   ],
-  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 4 },
+  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 30 },
   "scaffold": {
     "stories": [{ "title": "Brand film", "summary": "" }],
     "scenes": [],

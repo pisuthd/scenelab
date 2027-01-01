@@ -1,9 +1,10 @@
 {
   "id": "happywan-kpop",
-  "name": "HappyWan K-Pop Choreographer",
-  "description": "Upload music and dancer references to design synchronized K-Pop routines, formations and dance videos.",
+  "name": "K-Pop Choreographer",
+  "description": "Design a synchronized 60-second K-Pop performance from a concept, optional music and optional dancer references.",
+  "starterBrief": "A lonely performer sings on a neon-lit rooftop as rain washes over the city.",
   "skills": ["HappyWan K-Pop Choreographer"],
-  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 4 },
+  "defaults": { "aspectRatio": "16:9", "resolution": "720p", "duration": 60 },
   "scaffold": {
     "stories": [{ "title": "Performance", "summary": "" }],
     "scenes": [],
