@@ -28,7 +28,7 @@ Built for the [virtax holiday hackathon](https://virtax.dev/hackathon/). Submiss
   `read_file`, `write_file`, `read_skill`, and studio tools (`plan_film`, `update_scene`,
   `reorder_scenes`, `generate_references`, `generate_takes`, `check_take`, `render_cut`,
   `get_project`), and ships the **ffmpeg-skill** pack for real edits (cuts, captions, loudness,
-  9:16 reframes). Idle sandboxes hibernate automatically and wake on the next request.
+  9:16 reframes). Idle sandboxes cold-stop automatically and restart on the next request; on the one-server worker, opening another studio stops the previous one.
   **Checkpoint** captures a full sandbox point (memory + disks) and **Restore checkpoint**
   forks the sandbox back to it — an "undo agent" safety net (per user: all that user's media,
   elements and skill pack roll back together; other projects' scene rows stay).
@@ -61,7 +61,7 @@ flowchart LR
 |---|---|---|
 | Per-user studio computer | `machine` (`oci`) | One isolated VM per user; no shared state. |
 | Warm start (~3–5 s) | disk **copy-on-write** from a golden template disk | Image → template disk once; every later boot clones it and attaches the per-user media disk. |
-| Hibernate / wake | `hibernate` / `wake` (memory kept) | Idle studios suspend in ~2 s and resume where they left off. |
+| Idle stop / start | `stop` / `start` (disk kept) | Idle studios cold-stop and restart from the media disk; the 4 GiB worker only keeps one sandbox active. |
 | Media that survives reboots | persistent per-user **disk** (`refs-<user>`, CoW) | Refs and takes live outside the boot clone; terminate + boot keeps them. |
 | Template skill packs | `scene:0` **skill disk** + hot-plug | Each template's skills are built once into a disk, recorded in `templates.json`, then copied and plugged into the studio on demand — no rebuild. |
 | Agent edits media in-VM | `machine.exec` + shell tools | `ffmpeg-skill` runs inside the sandbox (FFmpeg 7 static); outputs stay on the user's media disk. |
@@ -147,8 +147,9 @@ npm run client:dev                           # UI on :5173
 
 Then: sign in → pick a template → describe the film in chat (the agent plans elements, scenes and
 references in one turn) → approve prompts → generate take → keeper → render. Manage the sandbox
-from the **Sandbox** page; idle sandboxes hibernate after `SCENELAB_IDLE_MINUTES` (default 15) and
-wake on demand. `npm run sandbox:10 -w scripts` cleans leaked template/skill/refs disks.
+from the **Sandbox** page; idle sandboxes cold-stop after `SCENELAB_IDLE_MINUTES` (default 15) and
+restart on demand. Opening another studio evicts the previous one on the one-server worker.
+`npm run sandbox:10 -w scripts` cleans leaked template/skill/refs disks.
 
 4-node alternative: `npm run deploy -w backend-cdk`, then `cluster:0` … `cluster:3`, `cluster:12`,
 and `scene:0 -- --template <id>` for each template. The numbered scripts under `scripts/cluster/`

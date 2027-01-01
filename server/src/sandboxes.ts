@@ -177,18 +177,25 @@ export async function reapOrphanMachines(): Promise<number> {
   return removed;
 }
 
-async function hibernateOneRunning(keepUserId: string): Promise<boolean> {
+async function stopOneRunning(keepUserId: string): Promise<boolean> {
   const candidates = Object.values(loadRows())
     .filter((row) => row.userId !== keepUserId && row.phase === "running")
     .sort((a, b) => Date.parse(a.lastUsedAt ?? a.updatedAt) - Date.parse(b.lastUsedAt ?? b.updatedAt));
   for (const row of candidates) {
-    const ok = await p.hibernateMachine(config, row.machineId).then(() => true).catch(() => false);
+    const ok = await p.stopMachine(config, row.machineId).then(() => true).catch(() => false);
     if (ok) {
-      await storePhase(row, "hibernated");
+      await storePhase(row, "stopped");
       return true;
     }
   }
   return false;
+}
+
+/** This one-server worker only fits one active sandbox; cold-stop everyone else. */
+async function stopOtherRunning(keepUserId: string): Promise<number> {
+  let stopped = 0;
+  while (await stopOneRunning(keepUserId)) stopped += 1;
+  return stopped;
 }
 
 async function createSandboxMachine(userId: string, options: Parameters<typeof p.createMachine>[1]) {
@@ -198,7 +205,7 @@ async function createSandboxMachine(userId: string, options: Parameters<typeof p
     } catch (error) {
       if (!isNoRoomError(error) || attempt >= 3) throw error;
       await reapOrphanMachines().catch(() => 0);
-      await hibernateOneRunning(userId).catch(() => false);
+      await stopOneRunning(userId).catch(() => false);
       await sleep(1500 * (attempt + 1));
     }
   }
@@ -582,12 +589,23 @@ async function bootSandboxOnce(userId: string): Promise<SandboxRow> {
       const row = { ...existing, phase: machine.phase, updatedAt: new Date().toISOString() };
       rows[userId] = row;
       saveRows(rows);
-      const awake = await reviveRow(row, machine.phase);
-      recordTiming("boot", Date.now() - started, {
-        warm: machine.phase === "running",
-        restarted: machine.phase === "stopped",
-      });
-      return touch(loadRows()[userId] ?? awake);
+      if (machine.phase !== "running") await stopOtherRunning(userId);
+      try {
+        const awake = await reviveRow(row, machine.phase);
+        recordTiming("boot", Date.now() - started, {
+          warm: machine.phase === "running",
+          restarted: machine.phase === "stopped",
+        });
+        return touch(loadRows()[userId] ?? awake);
+      } catch (error) {
+        // Hibernation needs extra memory to wake; cold boot from the same refs disk when it does not fit.
+        if (machine.phase !== "hibernated" || !isNoRoomError(error)) throw error;
+        console.warn(`hibernated sandbox ${row.machineId} cannot wake; recreating it cold`);
+        await p.removeMachine(config, row.machineId, "boot").catch(() => undefined);
+        if (row.portId) await p.releasePort(config, row.portId).catch(() => undefined);
+        delete rows[userId];
+        saveRows(rows);
+      }
     }
   }
   if (existing?.portId) await p.releasePort(config, existing.portId).catch(() => undefined);
@@ -617,6 +635,9 @@ async function bootSandboxOnce(userId: string): Promise<SandboxRow> {
     }
   }
 
+  await stopOtherRunning(userId).catch((error) =>
+    console.warn(`sandbox eviction failed: ${error instanceof Error ? error.message : String(error)}`),
+  );
   await reapOrphanMachines().catch((error) =>
     console.warn(`orphan sandbox sweep failed: ${error instanceof Error ? error.message : String(error)}`),
   );
@@ -754,8 +775,8 @@ function configuredIdleMinutes(): number {
   return Number.isFinite(value) ? value : 15;
 }
 
-/** Hibernate sandboxes idle for longer than `idleMinutes` (default SCENELAB_IDLE_MINUTES, 15; <=0 disables). */
-export async function hibernateIdleSandboxes(idleMinutes = configuredIdleMinutes()): Promise<number> {
+/** Cold-stop sandboxes idle for longer than `idleMinutes` (default SCENELAB_IDLE_MINUTES, 15; <=0 disables). */
+export async function stopIdleSandboxes(idleMinutes = configuredIdleMinutes()): Promise<number> {
   if (!Number.isFinite(idleMinutes) || idleMinutes <= 0) return 0;
   const limit = Date.now() - idleMinutes * 60_000;
   let count = 0;
@@ -763,9 +784,9 @@ export async function hibernateIdleSandboxes(idleMinutes = configuredIdleMinutes
     if (row.phase !== "running") continue;
     const last = Date.parse(row.lastUsedAt ?? row.updatedAt);
     if (!Number.isFinite(last) || last >= limit) continue;
-    const ok = await p.hibernateMachine(config, row.machineId).then(() => true).catch(() => false);
+    const ok = await p.stopMachine(config, row.machineId).then(() => true).catch(() => false);
     if (ok) {
-      await storePhase(row, "hibernated");
+      await storePhase(row, "stopped");
       count += 1;
     }
   }
@@ -783,8 +804,8 @@ export function suspendSandbox(userId: string): Promise<SandboxRow> {
 async function suspendSandboxOnce(userId: string): Promise<SandboxRow> {
   const row = loadRows()[userId];
   if (!row) throw new Error("no sandbox for user");
-  await p.hibernateMachine(config, row.machineId);
-  return storePhase(row, "hibernated");
+  await p.stopMachine(config, row.machineId);
+  return storePhase(row, "stopped");
 }
 
 export function resumeSandbox(userId: string): Promise<SandboxRow> {
@@ -794,8 +815,9 @@ export function resumeSandbox(userId: string): Promise<SandboxRow> {
 async function resumeSandboxOnce(userId: string): Promise<SandboxRow> {
   const row = loadRows()[userId];
   if (!row) throw new Error("no sandbox for user");
-  await p.wakeMachine(config, row.machineId);
-  return storePhase(row, "running");
+  const machine = await withDeadline(p.getMachine(config, row.machineId));
+  const awake = await reviveRow(row, machine.phase);
+  return touch(awake);
 }
 
 export function terminateSandbox(userId: string): Promise<{ ok: true; userId: string }> {
