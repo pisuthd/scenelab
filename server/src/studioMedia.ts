@@ -2,7 +2,7 @@ import * as fs from "node:fs";
 import * as path from "node:path";
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { buildScenePrompt } from "../../app/src/scene/prompt.js";
-import type { Element, Project } from "../../app/src/scene/types.js";
+import type { Element, Project, Scene, Take } from "../../app/src/scene/types.js";
 import type { StudioSnapshot } from "../../computer/sandbox/src/studio.js";
 import * as sb from "./sandboxes.js";
 import { charge, credits, findUser, refund } from "./auth.js";
@@ -520,60 +520,83 @@ studioMediaRouter.post(
   }),
 );
 
+function validateVideoModel(raw: unknown): string {
+  const model = String(raw ?? "").trim();
+  if (!model || model === "muse-video-2") return "muse-video-2";
+  throw new HttpError(400, `unsupported video model: ${model}`);
+}
+
+async function runTakeGeneration(take: Take, scene: Scene, project: Project, model: string): Promise<Take> {
+  if (scene.promptStatus !== "approved") throw new HttpError(409, "approve the prompt before generating");
+  const elements = store.listElements(project.userId);
+  const cents = PRICES.videoPerSecond * Math.max(1, scene.duration);
+  void model;
+  let started = false;
+  try {
+    requireCredit(project.userId, cents, "take");
+    started = true;
+    const built = buildScenePrompt(scene, elements, project.style);
+    const endpoint = await endpointFor(project);
+    await syncContext(endpoint, project);
+    store.patchTake(take.id, { status: "running" });
+    const result = await postJson(
+      endpoint,
+      "/studio/take",
+      {
+        sceneId: scene.id,
+        takeId: take.id,
+        prompt: built.prompt,
+        references: built.references,
+        duration: scene.duration,
+        ratio: scene.ratio,
+        resolution: project.resolution,
+      },
+      project.userId,
+    );
+    return store.patchTake(take.id, {
+      status: "completed",
+      jobId: result.jobId ? String(result.jobId) : undefined,
+      videoPath: result.path ? String(result.path) : undefined,
+      videoUrl: result.path
+        ? `/api/projects/${project.id}/assets/${String(result.path).split("/").map(encodeURIComponent).join("/")}`
+        : undefined,
+    });
+  } catch (error) {
+    if (started) {
+      store.patchTake(take.id, {
+        status: "failed",
+        error: error instanceof Error ? error.message : String(error),
+      });
+      const user = findUser(project.userId);
+      if (user) refund(user.id, cents, "take failed");
+    } else {
+      store.deleteTake(take.id);
+    }
+    throw error;
+  }
+}
+
+studioMediaRouter.post(
+  "/scenes/:sceneId/takes/generate",
+  wrap(async (req) => {
+    const model = validateVideoModel(req.body?.model);
+    const scene = ownedScene(req, req.params.sceneId);
+    const project = ownedProject(req, scene.projectId);
+    if (scene.promptStatus !== "approved") throw new HttpError(409, "approve the prompt before generating");
+    const take = store.addTake(scene.id);
+    return runTakeGeneration(take, scene, project, model);
+  }),
+);
+
 studioMediaRouter.post(
   "/scenes/:sceneId/takes/:takeId/generate",
   wrap(async (req) => {
+    const model = validateVideoModel(req.body?.model);
     const take = ownedTake(req, req.params.takeId);
     const scene = ownedScene(req, req.params.sceneId);
     if (scene.id !== take.sceneId) throw new HttpError(404, "no scene");
     const project = ownedProject(req, scene.projectId);
-    if (scene.promptStatus !== "approved") throw new HttpError(409, "approve the prompt before generating");
-
-    const elements = store.listElements(project.userId);
-    const cents = PRICES.videoPerSecond * Math.max(1, scene.duration);
-    let started = false;
-    try {
-      requireCredit(project.userId, cents, "take");
-      started = true;
-      const built = buildScenePrompt(scene, elements, project.style);
-      const endpoint = await endpointFor(project);
-      await syncContext(endpoint, project);
-      store.patchTake(take.id, { status: "running" });
-      const result = await postJson(
-        endpoint,
-        "/studio/take",
-        {
-          sceneId: scene.id,
-          takeId: take.id,
-          prompt: built.prompt,
-          references: built.references,
-          duration: scene.duration,
-          ratio: scene.ratio,
-          resolution: project.resolution,
-        },
-        project.userId,
-      );
-      return store.patchTake(take.id, {
-        status: "completed",
-        jobId: result.jobId ? String(result.jobId) : undefined,
-        videoPath: result.path ? String(result.path) : undefined,
-        videoUrl: result.path
-          ? `/api/projects/${project.id}/assets/${String(result.path).split("/").map(encodeURIComponent).join("/")}`
-          : undefined,
-      });
-    } catch (error) {
-      if (started) {
-        store.patchTake(take.id, {
-          status: "failed",
-          error: error instanceof Error ? error.message : String(error),
-        });
-        const user = findUser(project.userId);
-        if (user) refund(user.id, cents, "take failed");
-      } else {
-        store.deleteTake(take.id);
-      }
-      throw error;
-    }
+    return runTakeGeneration(take, scene, project, model);
   }),
 );
 

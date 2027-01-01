@@ -9,6 +9,7 @@ import { api } from "./app.js";
 import { closeClient } from "./client.js";
 import { config, host, port, token } from "./config.js";
 import { HttpError } from "./errors.js";
+import { reconcileStaleTakes } from "./studio.js";
 import { addSubscriber, keepStreaming, removeSubscriber, sendHello } from "./events.js";
 
 const app = express();
@@ -60,6 +61,8 @@ sockets.on("connection", (socket, req) => {
   socket.on("close", () => removeSubscriber(socket));
   socket.on("error", () => removeSubscriber(socket));
 });
+
+reconcileStaleTakes();
 
 server.listen(port, host, () => {
   console.log(`scenelab server listening on http://${host}:${port}`);

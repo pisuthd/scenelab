@@ -76,6 +76,21 @@ function requireTemplate(templateId: string): TemplateManifest {
 const dataDir = process.env.SCENELAB_SERVER_DATA_DIR ?? path.resolve(process.cwd(), "data");
 export const store = openRepository();
 
+export const TAKE_STALE_MINUTES = 20;
+const TAKE_STALE_MS = TAKE_STALE_MINUTES * 60_000;
+
+/** Mark stuck pending/running takes older than the timeout as failed so they can be retried or removed. */
+export function reconcileStaleTakes(sceneId?: string): void {
+  const cutoff = Date.now() - TAKE_STALE_MS;
+  for (const take of store.snapshot().takes) {
+    if (sceneId && take.sceneId !== sceneId) continue;
+    if (take.status !== "pending" && take.status !== "running") continue;
+    const created = Date.parse(take.createdAt);
+    if (!Number.isFinite(created) || created > cutoff) continue;
+    store.patchTake(take.id, { status: "failed", error: `Timed out after ${TAKE_STALE_MINUTES} minutes` });
+  }
+}
+
 interface ProjectDocument {
   project: Project;
   stories: Story[];
@@ -452,7 +467,25 @@ studioRouter.get(
   "/scenes/:id/takes",
   wrap(async (req) => {
     ownedScene(req, req.params.id);
+    reconcileStaleTakes(req.params.id);
     return store.listTakes(req.params.id);
+  }),
+);
+
+studioRouter.delete(
+  "/scenes/:sceneId/takes/:takeId",
+  wrap(async (req) => {
+    const scene = ownedScene(req, req.params.sceneId);
+    const take = ownedTake(req, req.params.takeId);
+    if (take.sceneId !== scene.id) throw new HttpError(404, "no take");
+    reconcileStaleTakes(scene.id);
+    const fresh = store.snapshot().takes.find((row) => row.id === take.id);
+    if (!fresh) return { ok: true };
+    if (fresh.status === "running" || fresh.status === "pending") {
+      throw new HttpError(409, "take is still generating");
+    }
+    store.deleteTake(take.id);
+    return { ok: true };
   }),
 );
 

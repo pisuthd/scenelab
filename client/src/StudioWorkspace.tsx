@@ -7,13 +7,13 @@ import {
   ChevronDown,
   Copy,
   Download,
-  GitFork,
   Loader2,
+  Lock,
   Mic,
   Pause,
   Pencil,
   Play,
-  RotateCcw,
+  Plus,
   Share2,
   Sparkles,
   Trash2,
@@ -23,6 +23,7 @@ import MentionTextarea from "./MentionTextarea";
 import Logo from "./Logo";
 import CastLocationsPanel from "./studio/CastLocationsPanel";
 import { sceneGradient } from "./dashboard/visuals";
+import { DEFAULT_VIDEO_MODEL, VIDEO_MODELS } from "./models";
 import {
   api,
   type Element,
@@ -75,6 +76,11 @@ function formatSeconds(value: number): string {
   return `00:${String(sec).padStart(2, "0")}`;
 }
 
+function ratioValue(ratio?: string, fallback = "16:9"): number {
+  const parts = (ratio || fallback).split(":").map(Number);
+  return parts.length === 2 && parts[0] > 0 && parts[1] > 0 ? parts[0] / parts[1] : 16 / 9;
+}
+
 function parseScene(scene: Scene): { beat: string; shot: string; dialogue: string } {
   const parts = (scene.description ?? "")
     .split("|")
@@ -88,6 +94,14 @@ function parseScene(scene: Scene): { beat: string; shot: string; dialogue: strin
   return { beat, shot, dialogue };
 }
 
+const TAKE_STALE_MS = 20 * 60_000;
+
+function isTakeStale(take: Take): boolean {
+  if (take.status !== "running" && take.status !== "pending") return false;
+  const created = Date.parse(take.createdAt);
+  return Number.isFinite(created) && Date.now() - created > TAKE_STALE_MS;
+}
+
 function sceneVisualState(
   scene: Scene,
   sceneTakes: Take[],
@@ -95,8 +109,7 @@ function sceneVisualState(
 ): { status: "draft" | "approved" | "generating" | "ready" | "failed"; keeper?: Take; generating: boolean } {
   const generating =
     busy === `take-${scene.id}` ||
-    busy === `variants-${scene.id}` ||
-    sceneTakes.some((take) => take.status === "running" || take.status === "pending");
+    sceneTakes.some((take) => (take.status === "running" || take.status === "pending") && !isTakeStale(take));
   const keeper = sceneTakes.find((take) => take.selected && take.videoPath) ?? sceneTakes.find((take) => take.videoPath);
   const failed =
     !generating && !keeper && sceneTakes.length > 0 && sceneTakes.every((take) => take.status === "failed");
@@ -251,16 +264,15 @@ export default function StudioWorkspace({
 }: StudioWorkspaceProps) {
   const [collapsed, setCollapsed] = useState(false);
   const [scope, setScope] = useState<"scene" | "film">("scene");
-  const [variantMode, setVariantMode] = useState(false);
-  const [variantIds, setVariantIds] = useState<string[]>([]);
-  const [variantSceneId, setVariantSceneId] = useState<string | null>(null);
+  const [centerTab, setCenterTab] = useState<"preview" | "takes">("preview");
+  const [takeModel, setTakeModel] = useState(DEFAULT_VIDEO_MODEL);
   const [playing, setPlaying] = useState(false);
   const [playProgress, setPlayProgress] = useState(0);
   const [simulatedTime, setSimulatedTime] = useState(0);
   const [sequence, setSequence] = useState(false);
   const [studioOpen, setStudioOpen] = useState(false);
   const [toast, setToast] = useState("");
-  const [dialog, setDialog] = useState<null | "render" | "restore" | "terminate" | "final" | "share" | "rename" | "template">(null);
+  const [dialog, setDialog] = useState<null | "render" | "restore" | "terminate" | "final" | "share" | "rename" | "template" | "take">(null);
   const [renameValue, setRenameValue] = useState("");
   const [renameError, setRenameError] = useState("");
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -297,8 +309,7 @@ export default function StudioWorkspace({
     keeper ??
     sceneTakes.find((take) => take.videoPath);
 
-  const ratioParts = (scene?.ratio || project.aspectRatio || "16:9").split(":").map(Number);
-  const previewRatio = ratioParts.length === 2 && ratioParts[0] > 0 && ratioParts[1] > 0 ? ratioParts[0] / ratioParts[1] : 16 / 9;
+  const previewRatio = ratioValue(scene?.ratio || project.aspectRatio);
   const totalDuration = scenes.reduce((sum, row) => sum + row.duration, 0);
   const targetDuration = project.templateId === "micro-drama" ? 15 : null;
   const latestTiming = (kind: string) => timings.find((row) => row.kind === kind);
@@ -326,7 +337,7 @@ export default function StudioWorkspace({
     setPlaying(false);
     setPlayProgress(0);
     setSimulatedTime(0);
-    setVariantMode(false);
+    setCenterTab("preview");
   }, [selectedScene]);
 
   useEffect(() => {
@@ -461,42 +472,42 @@ export default function StudioWorkspace({
     notify("All prompts approved");
   };
 
-  const newTake = async (target: Scene) => {
-    if (visual?.generating) return;
-    await run(`take-${target.id}`, async () => {
-      const rows = await api.addTake(target.id, 1);
-      const take = rows[0];
-      if (take) await api.generateTake(target.id, take.id);
-      return rows;
-    });
-    notify(`Scene ${scenes.indexOf(target) + 1} · new take ready`);
-  };
-
-  const tryVariants = async (target: Scene) => {
-    if (visual?.generating) return;
-    const ids = (await run(`variants-${target.id}`, async () => {
-      const rows = await api.addTake(target.id, 2);
-      const created: string[] = [];
-      for (const take of rows.slice(-2)) {
-        created.push(take.id);
-        await api.generateTake(target.id, take.id);
-      }
-      return created;
-    })) as string[] | undefined;
-    if (ids && ids.length > 0) {
-      setVariantIds(ids);
-      setVariantSceneId(target.id);
-      setVariantMode(true);
-      notify("Variants ready — pick the keeper");
+  const generateTake = async (target: Scene): Promise<boolean> => {
+    if (visual?.generating) return false;
+    if (target.promptStatus !== "approved") {
+      notify("Approve the prompt before generating a take");
+      return false;
     }
+    const result = await run(`take-${target.id}`, () => api.generateNewTake(target.id, takeModel));
+    if (result) {
+      notify(`Scene ${scenes.indexOf(target) + 1} · new take ready`);
+      return true;
+    }
+    return false;
   };
 
-  const keepVariant = async (takeId: string, letter: string) => {
+  const retryTake = async (take: Take) => {
     if (!scene) return;
-    await run(`select-${takeId}`, () => api.selectTake(scene.id, takeId));
-    setVariantMode(false);
-    setVariantIds([]);
-    notify(`Kept take ${letter} for scene ${sceneIndex + 1}`);
+    const result = await run(`take-${scene.id}`, () => api.generateTake(scene.id, take.id, DEFAULT_VIDEO_MODEL));
+    if (result) notify(`Take ${take.takeNo} ready`);
+  };
+
+  const removeTake = async (take: Take) => {
+    if (!scene) return;
+    const result = await run(`delete-take-${take.id}`, () => api.deleteTake(scene.id, take.id));
+    if (result) notify(`Removed take ${take.takeNo}`);
+  };
+
+  const confirmTake = async () => {
+    if (!scene) return;
+    const ok = await generateTake(scene);
+    if (ok) setDialog(null);
+  };
+
+  const keepTake = async (takeId: string, takeNo: number) => {
+    if (!scene) return;
+    const result = await run(`select-${takeId}`, () => api.selectTake(scene.id, takeId));
+    if (result) notify(`Kept take ${takeNo} for scene ${sceneIndex + 1}`);
   };
 
   const reorder = async (sceneIds: string[]) => {
@@ -719,6 +730,11 @@ export default function StudioWorkspace({
     onSendChat(value, sceneId);
   };
 
+  const openTakeDialog = () => {
+    setTakeModel(DEFAULT_VIDEO_MODEL);
+    setDialog("take");
+  };
+
   const quickAction = (kind: "plan" | "prompts" | "earlier" | "take") => {
     if (!scene && kind !== "plan") return;
     if (kind === "plan") {
@@ -741,16 +757,14 @@ export default function StudioWorkspace({
       void moveScene(scene!.id, sceneIndex - 1);
       return;
     }
-    if (kind === "take") void newTake(scene!);
+    if (kind === "take") openTakeDialog();
   };
 
-  const variantsForScene =
-    variantSceneId === scene?.id
-      ? variantIds
-          .map((id) => sceneTakes.find((take) => take.id === id))
-          .filter((take): take is Take => Boolean(take))
-      : [];
-  const showVariants = variantMode && variantsForScene.length > 0;
+  const selectedVideoModel = VIDEO_MODELS.find((model) => model.id === takeModel && model.enabled) ?? VIDEO_MODELS[0];
+  const takeRateCents = Math.round(selectedVideoModel.pricePerSecond * 100);
+  const takeCostCents = scene ? takeRateCents * Math.max(1, scene.duration) : 0;
+  const takeInsufficient = user.creditCents < takeCostCents;
+  const takeBalanceAfter = Math.max(0, user.creditCents - takeCostCents) / 100;
   const phase = sandbox?.phase ?? "terminated";
   const phaseClass = phase === "running" ? "sv-st-ready" : phase === "terminated" ? "sv-st-failed" : "sv-st-generating";
   const canBoot = !sandbox || phase === "terminated" || phase === "stopped";
@@ -857,77 +871,30 @@ export default function StudioWorkspace({
                   <span className="sv-sep">/</span>
                   <h1>{scene.title || `Scene ${sceneIndex + 1}`}</h1>
                 </div>
-                <div className="sv-segment">
+                <div className="sv-cast-tabs sv-center-tabs" role="tablist" aria-label="Scene view">
                   <button
                     type="button"
-                    className={!variantMode ? "on" : ""}
-                    onClick={() => setVariantMode(false)}
+                    role="tab"
+                    aria-selected={centerTab === "preview"}
+                    className={`sv-cast-tab ${centerTab === "preview" ? "on" : ""}`}
+                    onClick={() => setCenterTab("preview")}
                   >
                     Preview
                   </button>
                   <button
                     type="button"
-                    className={variantMode ? "on" : ""}
-                    onClick={() => {
-                      if (showVariants) {
-                        setVariantMode(true);
-                      } else {
-                        void tryVariants(scene);
-                      }
-                    }}
-                    disabled={visual?.generating}
+                    role="tab"
+                    aria-selected={centerTab === "takes"}
+                    className={`sv-cast-tab ${centerTab === "takes" ? "on" : ""}`}
+                    onClick={() => setCenterTab("takes")}
                   >
-                    Variants
+                    Takes ({sceneTakes.length})
                   </button>
                 </div>
               </div>
 
-              <div className="sv-preview-area">
-                {showVariants ? (
-                  <div className="sv-variants">
-                    {variantsForScene.slice(0, 2).map((take, index) => {
-                      const letter = index === 0 ? "A" : "B";
-                      const taking = take.status === "running" || take.status === "pending";
-                      return (
-                        <motion.div
-                          key={take.id}
-                          className="sv-variant"
-                          initial={{ opacity: 0, y: 8 }}
-                          animate={{ opacity: 1, y: 0 }}
-                          transition={{ delay: index * 0.06 }}
-                        >
-                          <div className="sv-preview sv-preview-small">
-                            {take.videoUrl ? (
-                              <video muted playsInline loop autoPlay src={take.videoUrl} className="sv-preview-media" />
-                            ) : (
-                              <div className="sv-art" style={{ background: sceneGradient(`${scene.id}-${letter}`, index, project.templateId) }} />
-                            )}
-                            <span className="sv-preview-badge mono">Take {letter}</span>
-                            {taking ? (
-                              <div className="sv-preview-busy mono">
-                                <Loader2 size={14} className="sv-spin" /> Generating…
-                              </div>
-                            ) : null}
-                          </div>
-                          <div className="sv-variant-foot">
-                            <div className="sv-variant-label">
-                              <strong>{index === 0 ? "Variant A" : "Variant B"}</strong>
-                              <span className="sv-muted mono">Take {letter} · {take.status}</span>
-                            </div>
-                            <button
-                              type="button"
-                              className="sv-btn sv-btn-primary"
-                              disabled={!take.videoPath || busy === `select-${take.id}`}
-                              onClick={() => void keepVariant(take.id, letter)}
-                            >
-                              Keep this one
-                            </button>
-                          </div>
-                        </motion.div>
-                      );
-                    })}
-                  </div>
-                ) : (
+              <div className={`sv-stage-grid ${centerTab === "takes" ? "takes-open" : ""}`}>
+                <div className="sv-preview-area">
                   <AnimatePresence mode="wait">
                     <motion.div
                       key={`${scene.id}-${selectedTake?.id ?? "none"}`}
@@ -968,9 +935,9 @@ export default function StudioWorkspace({
                       <div className="sv-preview-shade" />
                       <span className="sv-preview-badge mono">
                         S{sceneIndex + 1}
-                        {selectedTake ? ` · Take ${sceneTakes.indexOf(selectedTake) + 1}` : " · Preview"}
+                        {selectedTake ? ` · Take ${selectedTake.takeNo}` : " · Preview"}
                       </span>
-                      {visual?.generating && busy !== `variants-${scene.id}` ? (
+                      {visual?.generating ? (
                         <div className="sv-preview-busy mono">
                           <Loader2 size={16} className="sv-spin" /> Generating take…
                         </div>
@@ -996,9 +963,105 @@ export default function StudioWorkspace({
                       </div>
                     </motion.div>
                   </AnimatePresence>
-                )}
-              </div>
+                </div>
 
+                {centerTab === "takes" ? (
+                  <aside className="sv-takes-rail" aria-label="Scene takes">
+                    <div className="sv-takes-rail-head">
+                      <span className="mono">Takes · {sceneTakes.length}</span>
+                      <button
+                        type="button"
+                        className="sv-takes-add"
+                        onClick={openTakeDialog}
+                        disabled={Boolean(visual?.generating) || scene.promptStatus !== "approved"}
+                        title={scene.promptStatus !== "approved" ? "Approve the prompt first" : `Generate take · $${(takeCostCents / 100).toFixed(2)}`}
+                        aria-label="Generate take"
+                      >
+                        <Plus size={13} />
+                      </button>
+                    </div>
+                    <div className="sv-takes-rail-list sv-scroll">
+                      {sceneTakes.length === 0 ? (
+                        <p className="sv-muted sv-small sv-takes-empty">No takes yet. Generate one at a time.</p>
+                      ) : (
+                        sceneTakes.map((take) => {
+                          const stale = isTakeStale(take);
+                          const taking = !stale && (take.status === "running" || take.status === "pending");
+                          const failed = stale || take.status === "failed";
+                          return (
+                            <div key={take.id} className={`sv-take-card ${take.selected ? "keeper" : ""}`}>
+                              <div className="sv-take-thumb" title={failed ? take.error ?? (stale ? "Timed out" : undefined) : undefined}>
+                                {take.videoUrl ? (
+                                  <video muted playsInline preload="metadata" src={take.videoUrl} />
+                                ) : taking ? (
+                                  <span className="sv-take-spin">
+                                    <Loader2 size={14} className="sv-spin" />
+                                  </span>
+                                ) : (
+                                  <span
+                                    className="sv-art"
+                                    style={{ background: sceneGradient(`${scene.id}-${take.takeNo}`, take.takeNo, project.templateId) }}
+                                  />
+                                )}
+                                <span className="sv-take-no mono">Take {take.takeNo}</span>
+                              </div>
+                              <div className="sv-take-info">
+                                <div className="sv-take-top">
+                                  <strong>Take {take.takeNo}</strong>
+                                  {take.selected ? <span className="sv-take-keeper">keeper</span> : null}
+                                </div>
+                                <span
+                                  className={`sv-take-status ${taking ? "taking" : failed ? "failed" : ""}`}
+                                  title={take.error ?? undefined}
+                                >
+                                  {taking ? "taking video…" : stale ? "timed out" : take.status}
+                                </span>
+                                {!take.selected && take.videoPath ? (
+                                  <button
+                                    type="button"
+                                    className="sv-take-keep"
+                                    disabled={busy === `select-${take.id}`}
+                                    onClick={() => void keepTake(take.id, take.takeNo)}
+                                  >
+                                    Keep
+                                  </button>
+                                ) : failed && !take.videoPath ? (
+                                  <div className="sv-take-actions">
+                                    <button
+                                      type="button"
+                                      className="sv-take-retry"
+                                      disabled={busy === `take-${scene.id}`}
+                                      onClick={() => void retryTake(take)}
+                                    >
+                                      Retry
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="sv-take-remove"
+                                      disabled={busy === `delete-take-${take.id}`}
+                                      onClick={() => void removeTake(take)}
+                                    >
+                                      Remove
+                                    </button>
+                                  </div>
+                                ) : null}
+                              </div>
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="sv-takes-generate"
+                      disabled={Boolean(visual?.generating) || scene.promptStatus !== "approved"}
+                      onClick={openTakeDialog}
+                    >
+                      <Plus size={12} /> Generate take · ${(takeCostCents / 100).toFixed(2)}
+                    </button>
+                  </aside>
+                ) : null}
+              </div>
               <div className="sv-details">
                 <div className="sv-details-copy">
                   <div className="sv-details-title">
@@ -1074,23 +1137,13 @@ export default function StudioWorkspace({
                     </button>
                     <button
                       type="button"
-                      className="sv-btn"
+                      className={`sv-btn ${scene.promptStatus === "approved" ? "sv-btn-primary" : ""}`}
                       disabled={Boolean(visual?.generating) || scene.promptStatus !== "approved"}
-                      onClick={() => void newTake(scene)}
+                      onClick={openTakeDialog}
                       title={scene.promptStatus !== "approved" ? "Approve the prompt before generating" : undefined}
                     >
-                      <RotateCcw size={13} />
-                      New take
-                    </button>
-                    <button
-                      type="button"
-                      className="sv-btn"
-                      disabled={Boolean(visual?.generating) || scene.promptStatus !== "approved"}
-                      onClick={() => (showVariants ? setVariantMode(false) : void tryVariants(scene))}
-                      title={scene.promptStatus !== "approved" ? "Approve the prompt before generating" : undefined}
-                    >
-                      <GitFork size={13} />
-                      {showVariants ? "Close variants" : "Try 2 variants"}
+                      <Sparkles size={13} />
+                      Generate take · ${(takeCostCents / 100).toFixed(2)}
                     </button>
                   </div>
                 </div>
@@ -1109,8 +1162,11 @@ export default function StudioWorkspace({
           <div className="sv-strip-head">
             <div className="sv-strip-title">
               <h2>Scenes</h2>
-              <span className={`mono ${targetDuration && totalDuration > targetDuration ? "sv-text-amber" : "sv-muted"}`}>
-                {totalDuration}s{targetDuration ? ` / ${targetDuration}s` : ""}
+              <span className={`sv-strip-total mono ${targetDuration && totalDuration > targetDuration ? "sv-text-amber" : ""}`}>
+                {scenes.length} scenes · {totalDuration}s{targetDuration ? ` / ${targetDuration}s` : ""}
+              </span>
+              <span className="sv-strip-progress" aria-hidden="true">
+                <i style={{ width: `${targetDuration ? Math.min(100, (totalDuration / targetDuration) * 100) : 100}%` }} />
               </span>
               <span className="sv-muted small">Drag to reorder</span>
             </div>
@@ -1128,7 +1184,6 @@ export default function StudioWorkspace({
             {scenes.map((row, index) => {
               const rowTakes = takes[row.id] ?? [];
               const info = sceneVisualState(row, rowTakes, busy);
-              const rowMeta = parseScene(row);
               const changed = changedScenes.has(row.id);
               return (
                 <motion.div
@@ -1191,40 +1246,53 @@ export default function StudioWorkspace({
                   }
                   transition={changed ? { duration: 0.9, repeat: 2 } : undefined}
                 >
-                  <div className="sv-scene-thumb" style={info.keeper?.videoUrl ? undefined : { background: sceneGradient(row.id, index, project.templateId) }}>
-                    {info.keeper?.videoUrl ? (
-                      <video muted playsInline preload="metadata" src={info.keeper.videoUrl} />
-                    ) : (
-                      <span className="sv-scene-thumb-art" />
-                    )}
+                  <div
+                    className="sv-scene-media"
+                    style={
+                      {
+                        "--sv-ratio": ratioValue(row.ratio, project.aspectRatio),
+                      } as CSSProperties
+                    }
+                  >
+                    <div
+                      className="sv-scene-thumb"
+                      style={info.keeper?.videoUrl ? undefined : { background: sceneGradient(row.id, index, project.templateId) }}
+                    >
+                      {info.keeper?.videoUrl ? (
+                        <video muted playsInline preload="metadata" src={info.keeper.videoUrl} />
+                      ) : (
+                        <span className="sv-scene-thumb-art" />
+                      )}
+                    </div>
                     <span className="sv-scene-num mono">S{index + 1}</span>
+                    <span className={`sv-scene-takes mono ${rowTakes.length > 0 ? "has" : ""}`}>
+                      {rowTakes.length} take{rowTakes.length === 1 ? "" : "s"}
+                    </span>
+                    {info.keeper ? (
+                      <span className="sv-scene-state keeper mono">keeper ✓</span>
+                    ) : info.generating ? (
+                      <span className="sv-scene-state generating mono"><i />generating</span>
+                    ) : (
+                      <span className="sv-scene-state mono">{info.status}</span>
+                    )}
                   </div>
-                  <div className="sv-scene-info">
-                    <div className="sv-scene-meta mono">
-                      <span className="sv-muted">{rowMeta.beat || "scene"}</span>
-                      <span className="sv-muted">{row.duration}s</span>
-                      <button
-                        type="button"
-                        className="sv-scene-remove"
-                        title="Remove scene"
-                        aria-label={`Remove scene ${index + 1}`}
-                        draggable={false}
-                        onClick={(event) => {
-                          event.stopPropagation();
-                          void removeScene(row);
-                        }}
-                        onMouseDown={(event) => event.stopPropagation()}
-                      >
-                        <Trash2 size={11} />
-                      </button>
-                    </div>
-                    <div className="sv-scene-title">{row.title || `Scene ${index + 1}`}</div>
-                    <div className="sv-scene-pills">
-                      <StatusPill status={info.status} />
-                      <span className="sv-pill sv-st-draft" title="QA runs when the cut is checked">
-                        QA —
-                      </span>
-                    </div>
+                  <div className="sv-scene-foot">
+                    <span className="sv-scene-title">{row.title || `Scene ${index + 1}`}</span>
+                    <span className="sv-scene-duration mono">{row.duration}s</span>
+                    <button
+                      type="button"
+                      className="sv-scene-remove"
+                      title="Remove scene"
+                      aria-label={`Remove scene ${index + 1}`}
+                      draggable={false}
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        void removeScene(row);
+                      }}
+                      onMouseDown={(event) => event.stopPropagation()}
+                    >
+                      <Trash2 size={11} />
+                    </button>
                   </div>
                 </motion.div>
               );
@@ -1697,7 +1765,100 @@ export default function StudioWorkspace({
             </div>
           </Modal>
         ) : null}
-        {dialog === "rename" ? (
+        {dialog === "take" && scene ? (
+          <Modal
+            title="Generate take"
+            description={`Generate one video take for scene ${sceneIndex + 1}. You can add more takes later and keep the best.`}
+            onClose={() => setDialog(null)}
+          >
+            <div className="sv-variant-confirm">
+              <div>
+                <span>Scene</span>
+                <strong>{scene.title || `Scene ${sceneIndex + 1}`}</strong>
+              </div>
+              <div>
+                <span>Take</span>
+                <strong>1 take · {scene.duration}s</strong>
+              </div>
+            </div>
+
+            <div className="sv-ref-label mono">Video model</div>
+            <div className="sv-ref-models" role="listbox" aria-label="Video model">
+              {VIDEO_MODELS.map((model) => {
+                const selected = model.id === takeModel;
+                return (
+                  <button
+                    key={model.id}
+                    type="button"
+                    role="option"
+                    aria-selected={selected}
+                    disabled={!model.enabled || busy === `take-${scene.id}`}
+                    className={`sv-ref-model ${selected ? "on" : ""}`}
+                    onClick={() => {
+                      if (model.enabled) setTakeModel(model.id);
+                    }}
+                  >
+                    <span className="sv-ref-model-main">
+                      <strong>{model.name}</strong>
+                      {!model.enabled ? <span className="sv-ref-model-tag">Soon</span> : null}
+                    </span>
+                    <span className="sv-ref-model-side">
+                      <span className="mono">${model.pricePerSecond.toFixed(2)}/s</span>
+                      {model.enabled ? selected ? <Check size={12} /> : null : <Lock size={11} />}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="sv-variant-confirm sv-take-cost">
+              <div>
+                <span>Rate</span>
+                <strong>${selectedVideoModel.pricePerSecond.toFixed(2)}/s</strong>
+              </div>
+              <div>
+                <span>Est. cost</span>
+                <strong>${(takeCostCents / 100).toFixed(2)}</strong>
+              </div>
+              <div>
+                <span>Balance</span>
+                <strong>${(user.creditCents / 100).toFixed(2)} → ${takeBalanceAfter.toFixed(2)}</strong>
+              </div>
+            </div>
+
+            <p className="sv-variant-confirm-note">
+              One take is generated per confirmation, so you only pay for what you generate. Keep or retake it after reviewing.
+            </p>
+            {scene.promptStatus !== "approved" ? (
+              <p className="sv-error">Approve the prompt before generating a take.</p>
+            ) : takeInsufficient ? (
+              <p className="sv-error">Not enough credits for this take.</p>
+            ) : null}
+            <div className="sv-modal-actions">
+              <button
+                type="button"
+                className="sv-btn"
+                onClick={() => setDialog(null)}
+                disabled={busy === `take-${scene.id}`}
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="sv-btn sv-btn-primary"
+                disabled={busy === `take-${scene.id}` || takeInsufficient || scene.promptStatus !== "approved"}
+                onClick={() => void confirmTake()}
+              >
+                {busy === `take-${scene.id}` ? (
+                  <Loader2 size={13} className="sv-spin" />
+                ) : (
+                  <Sparkles size={13} />
+                )}
+                {busy === `take-${scene.id}` ? "Generating…" : `Generate take · $${(takeCostCents / 100).toFixed(2)}`}
+              </button>
+            </div>
+          </Modal>
+        ) : null}        {dialog === "rename" ? (
           <Modal title="Rename project" description="This name shows on your projects list and studio top bar." onClose={() => setDialog(null)}>
             <form
               className="sv-rename-form"

@@ -127,6 +127,7 @@ export interface Take {
   videoPath?: string;
   error?: string;
   selected: boolean;
+  createdAt: string;
 }
 
 export interface Cut {
@@ -254,8 +255,18 @@ export const api = {
   takes: (sceneId: string) => request<Take[]>(`/scenes/${sceneId}/takes`),
   addTake: (sceneId: string, count = 1) =>
     request<Take[]>(`/scenes/${sceneId}/takes`, { method: "POST", body: JSON.stringify({ count }) }),
-  generateTake: (sceneId: string, takeId: string) =>
-    request<Take>(`/scenes/${sceneId}/takes/${takeId}/generate`, { method: "POST" }),
+  generateTake: (sceneId: string, takeId: string, model?: string) =>
+    request<Take>(`/scenes/${sceneId}/takes/${takeId}/generate`, {
+      method: "POST",
+      body: JSON.stringify({ model }),
+    }),
+  generateNewTake: (sceneId: string, model?: string) =>
+    request<Take>(`/scenes/${sceneId}/takes/generate`, {
+      method: "POST",
+      body: JSON.stringify({ model }),
+    }),
+  deleteTake: (sceneId: string, takeId: string) =>
+    request<{ ok: boolean }>(`/scenes/${sceneId}/takes/${takeId}`, { method: "DELETE" }),
   selectTake: (sceneId: string, takeId: string) =>
     request<Take>(`/takes/${takeId}/select`, { method: "POST", body: JSON.stringify({ sceneId }) }),
   cut: (projectId: string) => request<Cut>(`/projects/${projectId}/cut`, { method: "POST" }),
