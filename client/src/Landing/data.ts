@@ -29,32 +29,45 @@ export const TEMPLATES = [
 ];
 
 export const STEPS = [
-  { title: "Pick a template", body: "Micro-drama, product ad, K-pop — start from a loaded skill." },
-  { title: "Approve the plan", body: "See every scene before anything is generated." },
-  { title: "Export", body: "Cut, tweak, download. Your master stays in the studio." },
+  {
+    title: "Tell it your story.",
+    body: 'Type or say "a 15s micro-drama about two sisters and a secret letter."',
+  },
+  {
+    title: "Watch it come to life.",
+    body: "Scenes, characters and shots are generated with top AI models.",
+  },
+  {
+    title: "Export or share.",
+    body: "Anyone can fork it into their own studio and make it theirs.",
+  },
 ];
 
 export interface TemplateCard {
   name: string;
   body: string;
   gradient: string;
+  image?: string;
 }
 
 export const TEMPLATE_CARDS: TemplateCard[] = [
   {
     name: "K-pop Choreographer",
-    body: "Music + dancer refs → synchronized routines.",
+    body: "Bring a track and your dancer looks, and get a routine synced to the beat.",
     gradient: "linear-gradient(135deg,#d946ef,#7e22ce,#312e81)",
+    image: "/images/kpop-choreographer.jpg",
   },
   {
     name: "Product Promo",
-    body: "Product shots + selling points → a commercial.",
+    body: "Bring product photos and key selling points, and get a ready-to-post commercial.",
     gradient: "linear-gradient(135deg,#fcd34d,#f97316,#be123c)",
+    image: "/images/product-promo.jpg",
   },
   {
     name: "Micro-drama",
-    body: "Upload a script → board, cast, shoot, edit.",
+    body: "Turn a one-line idea into a short drama with a hook, a twist and a cliffhanger.",
     gradient: "linear-gradient(135deg,#67e8f9,#2563eb,#0f172a)",
+    image: "/images/micro-drama.jpg",
   },
 ];
 
@@ -74,17 +87,17 @@ export const MODEL_GROUPS: ModelGroup[] = [
   {
     kind: "Image",
     models: [
-      { name: "Nano Banana 3", price: "$0.02" },
+      { name: "Nano Banana 3", price: "$0.0336" },
       { name: "Muse Image 2", price: "$0.01" },
-      { name: "FLUX-3.1", price: "$0.02" },
+      { name: "FLUX-3.1", price: "$0.015" },
     ],
   },
   {
     kind: "Video",
     models: [
-      { name: "HappyWan", price: "$0.08/s" },
-      { name: "Muse Video 3", price: "$0.08/s" },
-      { name: "MAGI-2", price: "$0.10/s" },
+      { name: "HappyWan", price: "$0.10/s" },
+      { name: "Muse Video 2", price: "$0.08/s" },
+      { name: "MAGI-2", price: "$0.08/s" },
     ],
   },
 ];
@@ -109,7 +122,7 @@ export const FAQS = [
   { question: "Is my footage private?", answer: "Yes — each project is its own private studio computer." },
   {
     question: "Which models are supported?",
-    answer: "Nano Banana 3, Muse Image 2, FLUX-3.1 for images; HappyWan, Muse Video 3, MAGI-2 for video.",
+    answer: "Nano Banana 3, Muse Image 2, FLUX-3.1 for images; HappyWan, Muse Video 2, MAGI-2 for video.",
   },
   { question: "What does a video cost?", answer: "$1 makes roughly 2–3 minutes of finished video." },
   { question: "Can I use it commercially?", answer: "Yes, with full ownership of every export." },

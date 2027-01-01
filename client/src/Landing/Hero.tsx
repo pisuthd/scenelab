@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { ChevronDown, Menu, X } from "lucide-react";
-import { AnimatePresence, motion } from "framer-motion";
 import { Brand } from "../Logo";
 import type { SessionUser } from "../api";
 import { POSTERS, TEMPLATES, type Poster } from "./data";
@@ -24,7 +23,6 @@ export default function Hero({
   onModeChange: (mode: "signin" | "signup") => void;
   onLogin: (user: SessionUser) => void;
 }) {
-  const [openChip, setOpenChip] = useState<number | null>(null);
   const [moreOpen, setMoreOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
 
@@ -202,37 +200,14 @@ export default function Hero({
       <main className="landing-main">
         <div className="hero">
           <h1>Your own AI video studio. Ready in seconds.</h1>
-          <p>Every project gets its own private studio. Your footage stays there, your agent follows your direction, and you can roll back to any cut you approved.</p>
+          <p>Type or say your idea. SceneLab plans the scenes, keeps your cast consistent, generates with top AI models and cuts the final video, all in your own private studio.</p>
           <div className="chip-row">
             <span className="chip-prefix">Start with a template:</span>
             <div className="chips">
-              {TEMPLATES.map((template, index) => (
-                <div className="chip-wrap" key={template.label}>
-                  <span
-                    className="template-chip"
-                    tabIndex={0}
-                    onMouseEnter={() => setOpenChip(index)}
-                    onMouseLeave={() => setOpenChip(null)}
-                    onFocus={() => setOpenChip(index)}
-                    onBlur={() => setOpenChip(null)}
-                  >
-                    {template.label}
-                  </span>
-                  <AnimatePresence>
-                    {openChip === index ? (
-                      <motion.div
-                        className="tooltip"
-                        initial={{ opacity: 0, y: 4, scale: 0.97 }}
-                        animate={{ opacity: 1, y: 0, scale: 1 }}
-                        exit={{ opacity: 0, y: 4, scale: 0.97 }}
-                        transition={{ duration: 0.18 }}
-                      >
-                        <strong>{template.skill}</strong>
-                        <span>{template.detail}</span>
-                      </motion.div>
-                    ) : null}
-                  </AnimatePresence>
-                </div>
+              {TEMPLATES.map((template) => (
+                <span className="template-chip" key={template.label}>
+                  {template.label}
+                </span>
               ))}
             </div>
           </div>
@@ -241,7 +216,7 @@ export default function Hero({
       </main>
 
       <aside className="hero-cta">
-        <p>$1 in credits when you sign up. Try Nano Banana 3, FLUX-3.1, HappyWan, Muse Video 3 and more.</p>
+        <p>$1 in credits when you sign up. Try Nano Banana 3, FLUX-3.1, HappyWan, Muse Video 2 and more.</p>
         <button type="button" className="hero-cta-btn" onClick={signUp}>
           Sign up free
         </button>
