@@ -8,28 +8,21 @@ import {
   Download,
   GitFork,
   Loader2,
-  MapPin,
   Mic,
-  Package,
-  PanelLeftClose,
-  PanelLeftOpen,
   Pause,
   Play,
-  Plus,
-  RefreshCw,
   RotateCcw,
   Share2,
   Sparkles,
   Trash2,
-  User,
   X,
 } from "lucide-react";
 import MentionTextarea from "./MentionTextarea";
 import Logo from "./Logo";
-import { elementGradient, sceneGradient } from "./dashboard/visuals";
+import CastLocationsPanel from "./studio/CastLocationsPanel";
+import { sceneGradient } from "./dashboard/visuals";
 import {
   api,
-  assetUrl,
   type Element,
   type Project,
   type ProjectShare,
@@ -77,24 +70,6 @@ function formatDuration(ms: number): string {
 function formatSeconds(value: number): string {
   const sec = Math.max(0, Math.floor(value));
   return `00:${String(sec).padStart(2, "0")}`;
-}
-
-function ElementThumb({ element, icon }: { element: Element; icon: ReactNode }) {
-  const [broken, setBroken] = useState(false);
-  const cover = element.refs[0];
-  return (
-    <div className="sv-element-thumb" style={{ background: cover && !broken ? undefined : elementGradient(element.type, element.id) }}>
-      {cover && !broken ? (
-        <img src={refUrl(element, cover)} alt={element.name} onError={() => setBroken(true)} />
-      ) : (
-        icon
-      )}
-    </div>
-  );
-}
-
-function refUrl(element: Element, ref: string): string {
-  return /^https?:\/\//.test(ref) ? ref : assetUrl(element.projectId, ref);
 }
 
 function parseScene(scene: Scene): { beat: string; shot: string; dialogue: string } {
@@ -290,10 +265,6 @@ export default function StudioWorkspace({
   const [shareVisibility, setShareVisibility] = useState<"public" | "unlisted">("public");
   const [shareBusy, setShareBusy] = useState(false);
   const [shareError, setShareError] = useState("");
-  const [elementFormOpen, setElementFormOpen] = useState(false);
-  const [elementType, setElementType] = useState<Element["type"]>("character");
-  const [elementName, setElementName] = useState("");
-  const [elementLook, setElementLook] = useState("");
   const [dragging, setDragging] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<string | null>(null);
   const [timings, setTimings] = useState<Array<{ at: string; kind: string; ms: number; [key: string]: unknown }>>([]);
@@ -558,24 +529,23 @@ export default function StudioWorkspace({
     notify(`Removed ${label}`);
   };
 
-  const generateRef = async (element: Element) => {
-    await run(`ref-${element.id}`, () => api.generateRef(element.projectId, element.id));
-    notify(`Reference generated for ${element.name}`);
+  const generateRef = async (element: Element): Promise<boolean> => {
+    const result = await run(`ref-${element.id}`, () => api.generateRef(element.projectId, element.id, "muse-image-2"));
+    if (result) notify(`${element.refs.length ? "Reference regenerated" : "Reference generated"} for ${element.name}`);
+    return Boolean(result);
   };
 
-  const addElement = async () => {
-    if (!elementName.trim()) return;
-    await run("element", () =>
+  const addElement = async (input: { type: Element["type"]; name: string; look: string }): Promise<boolean> => {
+    if (!input.name.trim()) return false;
+    const result = await run("element", () =>
       api.addElement(project.id, {
-        type: elementType,
-        name: elementName.trim(),
-        look: elementLook.trim(),
+        type: input.type,
+        name: input.name.trim(),
+        look: input.look.trim(),
       }),
     );
-    setElementName("");
-    setElementLook("");
-    setElementFormOpen(false);
-    notify("Element added");
+    if (result) notify("Element added");
+    return Boolean(result);
   };
 
   const renderCut = async () => {
@@ -722,8 +692,6 @@ export default function StudioWorkspace({
   const canBoot = !sandbox || phase === "terminated" || phase === "stopped";
   const offline = phase === "terminated" || phase === "stopped";
 
-  const refCount = elements.reduce((sum, element) => sum + element.refs.length, 0);
-
   return (
     <div className="sv-app">
       <header className="sv-topbar">
@@ -793,127 +761,19 @@ export default function StudioWorkspace({
       </header>
 
       <main className={`sv-workspace ${collapsed ? "sv-collapsed" : ""}`}>
-        <aside className={`sv-panel sv-elements ${collapsed ? "sv-elements-collapsed" : ""}`}>
-          {collapsed ? (
-            <div className="sv-elements-closed">
-              <button type="button" className="sv-iconbtn" onClick={() => setCollapsed(false)} aria-label="Expand elements">
-                <PanelLeftOpen size={16} />
-              </button>
-              <span className="sv-label sv-vertical">Elements</span>
-            </div>
-          ) : (
-            <div className="sv-elements-open">
-              <div className="sv-panel-head">
-                <h2>
-                  Elements <span className="sv-count mono">{elements.length}</span>
-                </h2>
-                <button type="button" className="sv-iconbtn" onClick={() => setCollapsed(true)} aria-label="Collapse elements">
-                  <PanelLeftClose size={16} />
-                </button>
-              </div>
-              <p className="sv-sub muted">References shared across scenes.</p>
-              <div className="sv-scroll sv-element-list">
-                {(["character", "location", "prop"] as const).map((type) => {
-                  const rows = elements.filter((element) => element.type === type);
-                  if (rows.length === 0) return null;
-                  const label = type === "character" ? "Characters" : type === "location" ? "Locations" : "Props";
-                  const Icon = type === "character" ? User : type === "location" ? MapPin : Package;
-                  return (
-                    <div key={type}>
-                      <div className="sv-label sv-group-label">{label}</div>
-                      {rows.map((element) => {
-                        const refGenerating = busy === `ref-${element.id}`;
-                        const usedIn = scenes.filter(
-                          (row) =>
-                            row.cast.includes(element.id) ||
-                            row.location === element.token ||
-                            row.location === element.name,
-                        );
-                        return (
-                          <div className="sv-element" key={element.id}>
-                            <ElementThumb element={element} icon={<Icon size={18} />} />
-                            <div className="sv-element-body">
-                              <div className="sv-element-name">{element.name}</div>
-                              <div className="sv-element-look muted">{element.look || "No look description yet."}</div>
-                              <div className="sv-element-meta">
-                                {usedIn.map((row) => (
-                                  <button
-                                    key={row.id}
-                                    type="button"
-                                    className={`sv-chip ${row.id === selectedScene ? "sv-chip-active" : ""}`}
-                                    onClick={() => onSelectScene(row.id)}
-                                    aria-label={`${element.name}: select scene ${scenes.indexOf(row) + 1}`}
-                                  >
-                                    S{scenes.indexOf(row) + 1}
-                                  </button>
-                                ))}
-                                <span className="sv-element-status">
-                                  {refGenerating ? (
-                                    <span className="sv-text-amber mono">generating…</span>
-                                  ) : element.refs.length > 0 ? (
-                                    <span className="sv-text-ready mono">ready</span>
-                                  ) : (
-                                    <span className="sv-muted mono">no ref</span>
-                                  )}
-                                  <button
-                                    type="button"
-                                    className="sv-ref-btn"
-                                    disabled={refGenerating}
-                                    onClick={() => void generateRef(element)}
-                                    title={`${element.refs.length ? "Regenerate" : "Generate"} reference · $0.01`}
-                                    aria-label={`Generate reference for ${element.name}`}
-                                  >
-                                    <RefreshCw size={11} className={refGenerating ? "sv-spin" : ""} />
-                                  </button>
-                                </span>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
-                {elements.length === 0 ? (
-                  <p className="sv-muted sv-empty-note">No elements yet. Ask the Director or add one below.</p>
-                ) : null}
-              </div>
-              {elementFormOpen ? (
-                <div className="sv-element-form">
-                  <div className="sv-element-form-row">
-                    <select value={elementType} onChange={(event) => setElementType(event.target.value as Element["type"])}>
-                      <option value="character">Character</option>
-                      <option value="location">Location</option>
-                      <option value="prop">Prop</option>
-                    </select>
-                    <input value={elementName} onChange={(event) => setElementName(event.target.value)} placeholder="Name" />
-                  </div>
-                  <input value={elementLook} onChange={(event) => setElementLook(event.target.value)} placeholder="Look description" />
-                  <div className="sv-element-form-actions">
-                    <button type="button" className="sv-btn" onClick={() => setElementFormOpen(false)}>
-                      Cancel
-                    </button>
-                    <button
-                      type="button"
-                      className="sv-btn sv-btn-primary"
-                      disabled={!elementName.trim() || busy === "element"}
-                      onClick={() => void addElement()}
-                    >
-                      {busy === "element" ? "Adding…" : "Add"}
-                    </button>
-                  </div>
-                </div>
-              ) : null}
-              <div className="sv-elements-foot">
-                <button type="button" className="sv-link" onClick={() => setElementFormOpen((open) => !open)}>
-                  <Plus size={12} /> Add element
-                </button>
-                <span className="sv-label">Continuity · {refCount} references</span>
-              </div>
-            </div>
-          )}
-        </aside>
-
+        <CastLocationsPanel
+          projectId={project.id}
+          elements={elements}
+          scenes={scenes}
+          selectedScene={selectedScene}
+          collapsed={collapsed}
+          onCollapse={setCollapsed}
+          busy={busy}
+          creditCents={user.creditCents}
+          onGenerateRef={generateRef}
+          onSelectScene={onSelectScene}
+          onAddElement={addElement}
+        />
         <section className="sv-panel sv-center" aria-label="Scene preview">
           {scene ? (
             <>

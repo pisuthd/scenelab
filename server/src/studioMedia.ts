@@ -495,6 +495,8 @@ studioMediaRouter.post(
     const project = ownedProject(req, req.params.id);
     const element = store.listElements(project.userId).find((row) => row.id === req.params.elementId);
     if (!element) throw new HttpError(404, "no element");
+    const model = String(req.body?.model ?? "").trim();
+    if (model && model !== "muse-image-2") throw new HttpError(400, `unsupported image model: ${model}`);
     const prompt = String(req.body?.prompt ?? element.look ?? "").trim();
     if (!prompt) throw new HttpError(400, "missing prompt");
     requireCredit(project.userId, PRICES.elementImage, "element reference");

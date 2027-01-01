@@ -242,10 +242,10 @@ export const api = {
   restore: (id: string) => request<SandboxRow>(`/projects/${id}/restore`, { method: "POST" }),
   addElement: (id: string, body: Record<string, unknown>) =>
     request<Element>(`/projects/${id}/elements`, { method: "POST", body: JSON.stringify(body) }),
-  generateRef: (projectId: string, elementId: string) =>
+  generateRef: (projectId: string, elementId: string, model?: string) =>
     request<{ path: string; url: string }>(
       `/projects/${projectId}/elements/${elementId}/ref`,
-      { method: "POST", body: "{}" },
+      { method: "POST", body: JSON.stringify(model ? { model } : {}) },
     ),
   takes: (sceneId: string) => request<Take[]>(`/scenes/${sceneId}/takes`),
   addTake: (sceneId: string, count = 1) =>
