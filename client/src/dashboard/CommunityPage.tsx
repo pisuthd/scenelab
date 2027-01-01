@@ -1,19 +1,10 @@
 import { useEffect, useState } from "react";
 import { Compass, Eye, GitFork, Loader2, Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { api, type CommunityShareCard, type SessionUser, type Template } from "../api";
-import DashboardShell from "./DashboardShell";
+import { api, type CommunityShareCard, type Template } from "../api";
 import { templateGradient } from "./visuals";
 
-export default function CommunityPage({
-  user,
-  onLogout,
-  onSaveName,
-}: {
-  user: SessionUser;
-  onLogout: () => void;
-  onSaveName: (name: string) => Promise<void>;
-}) {
+export default function CommunityPage() {
   const navigate = useNavigate();
   const [shares, setShares] = useState<CommunityShareCard[]>([]);
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -68,13 +59,9 @@ export default function CommunityPage({
   };
 
   return (
-    <DashboardShell active="community" title="Community" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+    <>
       <section className="dash-page-head">
         <div>
-          <div className="dash-eyebrow">
-            <span />
-            Made by the community
-          </div>
           <h1>Community</h1>
           <p>Watch shared films, then remix the plan into your own private studio.</p>
         </div>
@@ -169,6 +156,6 @@ export default function CommunityPage({
           ))}
         </div>
       )}
-    </DashboardShell>
+    </>
   );
 }

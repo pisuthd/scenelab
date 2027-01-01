@@ -1,19 +1,10 @@
 import { useEffect, useState } from "react";
 import { ArrowRight, Layers, Loader2, Search, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
-import { api, type SessionUser, type Template } from "../api";
-import DashboardShell from "./DashboardShell";
+import { api, type Template } from "../api";
 import { sortTemplates, templateGradient } from "./visuals";
 
-export default function TemplatesPage({
-  user,
-  onLogout,
-  onSaveName,
-}: {
-  user: SessionUser;
-  onLogout: () => void;
-  onSaveName: (name: string) => Promise<void>;
-}) {
+export default function TemplatesPage() {
   const navigate = useNavigate();
   const [templates, setTemplates] = useState<Template[]>([]);
   const [query, setQuery] = useState("");
@@ -44,13 +35,9 @@ export default function TemplatesPage({
   );
 
   return (
-    <DashboardShell active="templates" title="Templates" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+    <>
       <section className="dash-page-head">
         <div>
-          <div className="dash-eyebrow">
-            <span />
-            Start with a structure
-          </div>
           <h1>Templates</h1>
           <p>Each template brings its own directing skills. Pick one, then describe your film.</p>
         </div>
@@ -117,6 +104,6 @@ export default function TemplatesPage({
           ))}
         </div>
       )}
-    </DashboardShell>
+    </>
   );
 }

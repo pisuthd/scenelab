@@ -12,8 +12,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { api, type Project, type SessionUser, type Template } from "../api";
-import DashboardShell from "./DashboardShell";
+import { api, type Project, type Template } from "../api";
 import { projectGradient, projectTitle, sortTemplates, templateGradient, updatedLabel } from "./visuals";
 
 interface SpeechRecognitionLike {
@@ -90,17 +89,7 @@ function streamPlan(projectId: string, runId: string, onChunk?: (text: string) =
   });
 }
 
-export default function ProjectsPage({
-  userId,
-  user,
-  onLogout,
-  onSaveName,
-}: {
-  userId: string;
-  user: SessionUser;
-  onLogout: () => void;
-  onSaveName: (name: string) => Promise<void>;
-}) {
+export default function ProjectsPage({ userId }: { userId: string }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const [templates, setTemplates] = useState<Template[]>([]);
@@ -287,12 +276,8 @@ export default function ProjectsPage({
     });
 
   return (
-    <DashboardShell active="projects" title="Projects" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+    <>
       <section className="dash-hero">
-        <div className="dash-eyebrow">
-          <span />
-          Your private AI film studio
-        </div>
         <h1>What do you want to make?</h1>
         <p className="dash-hero-sub">Describe your idea. Your director will turn it into scenes, characters and shots.</p>
 
@@ -591,6 +576,6 @@ export default function ProjectsPage({
           </div>
         </div>
       ) : null}
-    </DashboardShell>
+    </>
   );
 }

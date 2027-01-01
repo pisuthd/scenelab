@@ -5,6 +5,7 @@ import Landing from "./Landing";
 import PublicSharePage from "./PublicSharePage";
 import StudioWorkspace from "./StudioWorkspace";
 import StudioShell from "./studio/StudioShell";
+import { DashboardLayout } from "./dashboard/DashboardShell";
 import DashboardCastPage from "./dashboard/CastPage";
 import DashboardCommunityPage from "./dashboard/CommunityPage";
 import DashboardProjectsPage from "./dashboard/ProjectsPage";
@@ -143,11 +144,13 @@ export default function App() {
   };
   return (
     <Routes>
-      <Route path="/" element={<DashboardProjectsPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
-      <Route path="/templates" element={<DashboardTemplatesPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
-      <Route path="/elements" element={<DashboardCastPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
-      <Route path="/community" element={<DashboardCommunityPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
-      <Route path="/settings" element={<DashboardSettingsPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route element={<DashboardLayout user={user} onLogout={onLogout} onSaveName={onSaveName} />}>
+        <Route index element={<DashboardProjectsPage userId={userId} />} />
+        <Route path="templates" element={<DashboardTemplatesPage />} />
+        <Route path="elements" element={<DashboardCastPage userId={userId} />} />
+        <Route path="community" element={<DashboardCommunityPage />} />
+        <Route path="settings" element={<DashboardSettingsPage user={user} />} />
+      </Route>
       <Route path="/trash" element={<TrashPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/sandbox" element={<SandboxPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/share/:shareId" element={<PublicShareRoute user={user} />} />

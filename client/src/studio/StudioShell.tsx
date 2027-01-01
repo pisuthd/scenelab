@@ -4,11 +4,15 @@ import { Link } from "react-router-dom";
 import { Brand } from "../Logo";
 import type { SessionUser } from "../api";
 
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 function displayName(user: SessionUser): string {
   const name = user.name?.trim();
-  if (name) return name;
+  if (name) return capitalize(name);
   const local = user.email.split("@")[0] || "creator";
-  return local.charAt(0).toUpperCase() + local.slice(1);
+  return capitalize(local);
 }
 
 export default function StudioShell({

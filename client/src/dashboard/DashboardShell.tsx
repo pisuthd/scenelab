@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import {
   ChevronDown,
   Compass,
@@ -8,7 +9,7 @@ import {
   Sparkles,
   Users,
 } from "lucide-react";
-import { Link } from "react-router-dom";
+import { Link, useLocation, useOutlet } from "react-router-dom";
 import { api, type SandboxRow, type SessionUser } from "../api";
 import { Brand } from "../Logo";
 
@@ -22,29 +23,71 @@ const NAV: Array<{ key: DashboardSection; label: string; to: string; icon: React
   { key: "settings", label: "Settings", to: "/settings", icon: <Settings size={17} /> },
 ];
 
+const ROUTE_META: Record<string, { active: DashboardSection; title: string }> = {
+  "/": { active: "projects", title: "Projects" },
+  "/templates": { active: "templates", title: "Templates" },
+  "/community": { active: "community", title: "Community" },
+  "/elements": { active: "elements", title: "Cast & locations" },
+  "/settings": { active: "settings", title: "Settings" },
+};
+
+export function DashboardLayout({
+  user,
+  onLogout,
+  onSaveName,
+}: {
+  user: SessionUser;
+  onLogout: () => void;
+  onSaveName: (name: string) => Promise<void>;
+}) {
+  const location = useLocation();
+  const outlet = useOutlet();
+  const reduceMotion = useReducedMotion();
+
+  return (
+    <DashboardShell user={user} onLogout={onLogout} onSaveName={onSaveName}>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={location.pathname}
+          initial={reduceMotion ? false : { opacity: 0, y: 8 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={reduceMotion ? undefined : { opacity: 0, y: -6 }}
+          transition={reduceMotion ? { duration: 0 } : { duration: 0.2, ease: "easeOut" }}
+        >
+          {outlet}
+        </motion.div>
+      </AnimatePresence>
+    </DashboardShell>
+  );
+}
+
+function capitalize(value: string): string {
+  return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 function displayName(user: SessionUser): string {
   const name = user.name?.trim();
-  if (name) return name;
+  if (name) return capitalize(name);
   const local = user.email.split("@")[0] || "creator";
-  return local.charAt(0).toUpperCase() + local.slice(1);
+  return capitalize(local);
 }
 
 export default function DashboardShell({
-  active,
-  title,
   user,
   onLogout,
   onSaveName,
   children,
 }: {
-  active: DashboardSection;
-  title: string;
   user: SessionUser;
   onLogout: () => void;
   onSaveName: (name: string) => Promise<void>;
   children: ReactNode;
 }) {
+  const location = useLocation();
+  const reduceMotion = useReducedMotion();
   const [sandbox, setSandbox] = useState<SandboxRow | null>(null);
+  const pathname = location.pathname.length > 1 ? location.pathname.replace(/\/+$/, "") : "/";
+  const { active, title } = ROUTE_META[pathname] ?? ROUTE_META["/"];
 
   useEffect(() => {
     document.title = `${title} — SceneLab`;
@@ -80,17 +123,28 @@ export default function DashboardShell({
 
         <div className="dash-nav-label">Workspace</div>
         <nav className="dash-nav" aria-label="Main navigation">
-          {NAV.map((item) => (
-            <Link
-              key={item.key}
-              to={item.to}
-              className={`dash-navlink ${active === item.key ? "active" : ""}`}
-              aria-current={active === item.key ? "page" : undefined}
-            >
-              {item.icon}
-              {item.label}
-            </Link>
-          ))}
+          {NAV.map((item) => {
+            const isActive = active === item.key;
+            return (
+              <Link
+                key={item.key}
+                to={item.to}
+                className={`dash-navlink ${isActive ? "active" : ""}`}
+                aria-current={isActive ? "page" : undefined}
+              >
+                {isActive ? (
+                  <motion.span
+                    layoutId="dash-nav-pill"
+                    className="dash-navlink-pill"
+                    transition={reduceMotion ? { duration: 0 } : { type: "spring", stiffness: 420, damping: 34 }}
+                    aria-hidden="true"
+                  />
+                ) : null}
+                {item.icon}
+                {item.label}
+              </Link>
+            );
+          })}
         </nav>
 
         <div className="dash-sidebar-foot">

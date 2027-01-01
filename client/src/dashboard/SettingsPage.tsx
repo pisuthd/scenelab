@@ -1,17 +1,8 @@
 import { useEffect, useState } from "react";
 import { CreditCard, Loader2, Pause, Play, Power, RefreshCw, Server } from "lucide-react";
 import { api, type Overview, type SandboxRow, type SessionUser } from "../api";
-import DashboardShell from "./DashboardShell";
 
-export default function SettingsPage({
-  user,
-  onLogout,
-  onSaveName,
-}: {
-  user: SessionUser;
-  onLogout: () => void;
-  onSaveName: (name: string) => Promise<void>;
-}) {
+export default function SettingsPage({ user }: { user: SessionUser }) {
   const [row, setRow] = useState<SandboxRow | null>(null);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [busy, setBusy] = useState("");
@@ -48,13 +39,9 @@ export default function SettingsPage({
   const canBoot = !row || phase === "terminated" || phase === "stopped";
 
   return (
-    <DashboardShell active="settings" title="Settings" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+    <>
       <section className="dash-page-head">
         <div>
-          <div className="dash-eyebrow">
-            <span />
-            Workspace preferences
-          </div>
           <h1>Settings</h1>
           <p>Your account, free credits and private studio.</p>
         </div>
@@ -68,7 +55,12 @@ export default function SettingsPage({
             <CreditCard size={18} />
           </div>
           <h2>Account</h2>
-          <p>{user.name?.trim() || user.email.split("@")[0]}</p>
+          <p>
+            {(() => {
+              const name = user.name?.trim() || user.email.split("@")[0] || "creator";
+              return name.charAt(0).toUpperCase() + name.slice(1);
+            })()}
+          </p>
           <span>{user.email}</span>
           <div className="dash-setting-line">
             <span>Free credits</span>
@@ -167,6 +159,6 @@ export default function SettingsPage({
           ) : null}
         </section>
       </div>
-    </DashboardShell>
+    </>
   );
 }

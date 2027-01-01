@@ -1,8 +1,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Loader2, MapPin, Package, Pencil, Plus, Search, Sparkles, Trash2, User, Users } from "lucide-react";
 import { Link } from "react-router-dom";
-import { api, assetUrl, type Element, type Project, type SessionUser } from "../api";
-import DashboardShell from "./DashboardShell";
+import { api, assetUrl, type Element, type Project } from "../api";
 import { elementGradient } from "./visuals";
 
 function elementRefUrl(element: Element, ref: string): string {
@@ -15,17 +14,7 @@ function TypeIcon({ type }: { type: Element["type"] }) {
   return <Package size={14} />;
 }
 
-export default function CastPage({
-  userId,
-  user,
-  onLogout,
-  onSaveName,
-}: {
-  userId: string;
-  user: SessionUser;
-  onLogout: () => void;
-  onSaveName: (name: string) => Promise<void>;
-}) {
+export default function CastPage({ userId }: { userId: string }) {
   const [elements, setElements] = useState<Element[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [loading, setLoading] = useState(true);
@@ -101,13 +90,9 @@ export default function CastPage({
   ];
 
   return (
-    <DashboardShell active="elements" title="Cast & locations" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+    <>
       <section className="dash-page-head">
         <div>
-          <div className="dash-eyebrow">
-            <span />
-            Your reusable cast
-          </div>
           <h1>Cast &amp; locations</h1>
           <p>Keep the same faces, places and props across every film.</p>
         </div>
@@ -263,7 +248,7 @@ export default function CastPage({
           }}
         />
       ) : null}
-    </DashboardShell>
+    </>
   );
 }
 

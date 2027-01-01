@@ -990,12 +990,8 @@ textarea {
   filter: blur(3rem);
 }
 
-.diff-stat-pink {
-  --diff-glow: rgba(236, 72, 153, 0.22);
-}
-
-.diff-stat-orange {
-  --diff-glow: rgba(249, 115, 22, 0.22);
+.diff-stat-neutral {
+  --diff-glow: rgba(255, 255, 255, 0.14);
 }
 
 .diff-stat-label {
@@ -1015,12 +1011,8 @@ textarea {
   letter-spacing: -0.03em;
 }
 
-.diff-accent-pink {
-  color: #f472b6;
-}
-
-.diff-accent-orange {
-  color: #fb923c;
+.diff-accent-neutral {
+  color: #ffffff;
 }
 
 .diff-stat-body {
@@ -1057,16 +1049,10 @@ textarea {
   font-weight: 600;
 }
 
-.diff-chip-pink {
-  border-color: rgba(244, 114, 182, 0.3);
-  background: rgba(236, 72, 153, 0.1);
-  color: #fbcfe8;
-}
-
-.diff-chip-orange {
-  border-color: rgba(251, 146, 60, 0.3);
-  background: rgba(249, 115, 22, 0.1);
-  color: #fed7aa;
+.diff-chip-neutral {
+  border-color: rgba(255, 255, 255, 0.25);
+  background: rgba(255, 255, 255, 0.08);
+  color: #f3f4f6;
 }
 
 .diff-chip-muted {
@@ -1839,11 +1825,14 @@ textarea {
   place-items: center;
   width: 2.25rem;
   height: 2.25rem;
+  padding: 0;
   flex-shrink: 0;
   border-radius: 999px;
   background: rgba(255, 255, 255, 0.1);
   font-size: 0.7rem;
   font-weight: 700;
+  line-height: 1;
+  text-align: center;
   text-transform: uppercase;
 }
 
