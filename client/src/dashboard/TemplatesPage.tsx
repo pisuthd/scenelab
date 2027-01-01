@@ -1,9 +1,9 @@
-﻿import { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowRight, Layers, Loader2, Search, Sparkles } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, type SessionUser, type Template } from "../api";
 import DashboardShell from "./DashboardShell";
-import { cardGradient, sortTemplates } from "./visuals";
+import { sortTemplates, templateGradient } from "./visuals";
 
 export default function TemplatesPage({
   user,
@@ -79,7 +79,10 @@ export default function TemplatesPage({
         <div className="dash-template-grid">
           {filtered.map((template, index) => (
             <article className="dash-template-card" key={template.id}>
-              <div className="dash-template-cover" style={{ background: cardGradient(`${template.id}-${index}`) }}>
+              <div className="dash-template-cover" style={{ background: templateGradient(template.id, `${template.id}-${index}`) }}>
+                <span className="dash-template-glyph" aria-hidden="true">
+                  {template.name.charAt(0)}
+                </span>
                 <span className="dash-template-index mono">{String(index + 1).padStart(2, "0")}</span>
                 <span className="dash-template-badge">
                   <Sparkles size={12} />
@@ -117,4 +120,3 @@ export default function TemplatesPage({
     </DashboardShell>
   );
 }
-

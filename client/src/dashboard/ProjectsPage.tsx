@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   ArrowRight,
   Clapperboard,
@@ -14,7 +14,7 @@ import {
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, type Project, type SessionUser, type Template } from "../api";
 import DashboardShell from "./DashboardShell";
-import { cardGradient, projectTitle, sortTemplates, updatedLabel } from "./visuals";
+import { projectGradient, projectTitle, sortTemplates, templateGradient, updatedLabel } from "./visuals";
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -395,7 +395,9 @@ export default function ProjectsPage({
               className={`dash-template-mini ${template.id === templateId ? "selected" : ""}`}
               onClick={() => chooseTemplate(template)}
             >
-              <span className="dash-template-mini-art" style={{ background: cardGradient(template.id) }} />
+              <span className="dash-template-mini-art" style={{ background: templateGradient(template.id) }}>
+                <i aria-hidden="true">{template.name.charAt(0)}</i>
+              </span>
               <span className="dash-template-mini-body">
                 <strong>{template.name}</strong>
                 <span>{template.description}</span>
@@ -491,7 +493,11 @@ export default function ProjectsPage({
           <div className={`dash-projects dash-projects-${view}`}>
             {filtered.map((project) => (
               <Link to={`/projects/${project.id}`} className="dash-project" key={project.id}>
-                <span className="dash-project-cover" style={{ background: cardGradient(project.id) }}>
+                <span className="dash-project-cover" style={{ background: projectGradient(project.templateId, project.id) }}>
+                  <span className="dash-cover-glyph" aria-hidden="true">
+                    {project.name.charAt(0).toUpperCase()}
+                  </span>
+                  <span className="dash-cover-grain" aria-hidden="true" />
                   <span className="dash-project-template">{templateName(project.templateId)}</span>
                   <span className="dash-project-status">{project.remixOf ? "Remix" : "Draft"}</span>
                 </span>
@@ -545,7 +551,7 @@ export default function ProjectsPage({
                   >
                     <span className="dash-step-mark">
                       {index < createStage ? (
-                        "âœ“"
+                        "✓"
                       ) : index === createStage ? (
                         <Loader2 size={14} className="dash-spin" />
                       ) : (
@@ -588,4 +594,3 @@ export default function ProjectsPage({
     </DashboardShell>
   );
 }
-

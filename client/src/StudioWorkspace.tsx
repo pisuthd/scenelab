@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import MentionTextarea from "./MentionTextarea";
 import Logo from "./Logo";
+import { elementGradient, sceneGradient } from "./dashboard/visuals";
 import {
   api,
   assetUrl,
@@ -67,21 +68,6 @@ export interface StudioWorkspaceProps {
   run: (key: string, action: () => Promise<unknown>) => Promise<unknown>;
 }
 
-const GRADIENTS = [
-  "linear-gradient(135deg,#fb7185,#f97316 56%,#7c2d12)",
-  "linear-gradient(135deg,#f472b6,#db2777 54%,#831843)",
-  "linear-gradient(135deg,#fbbf24,#f97316 55%,#9a3412)",
-  "linear-gradient(135deg,#fda4af,#e11d48 54%,#4c0519)",
-  "linear-gradient(135deg,#fcd34d,#fb7185 55%,#9f1239)",
-  "linear-gradient(135deg,#f59e0b,#be123c 55%,#450a0a)",
-];
-
-function gradientFor(seed: string): string {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  return GRADIENTS[hash % GRADIENTS.length];
-}
-
 function formatDuration(ms: number): string {
   if (!Number.isFinite(ms)) return "—";
   return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
@@ -96,7 +82,7 @@ function ElementThumb({ element, icon }: { element: Element; icon: ReactNode }) 
   const [broken, setBroken] = useState(false);
   const cover = element.refs[0];
   return (
-    <div className="sv-element-thumb" style={{ background: cover && !broken ? undefined : gradientFor(element.id) }}>
+    <div className="sv-element-thumb" style={{ background: cover && !broken ? undefined : elementGradient(element.type, element.id) }}>
       {cover && !broken ? (
         <img src={refUrl(element, cover)} alt={element.name} onError={() => setBroken(true)} />
       ) : (
@@ -972,7 +958,7 @@ export default function StudioWorkspace({
                             {take.videoUrl ? (
                               <video muted playsInline loop autoPlay src={take.videoUrl} className="sv-preview-media" />
                             ) : (
-                              <div className="sv-art" style={{ background: gradientFor(`${scene.id}-${letter}`) }} />
+                              <div className="sv-art" style={{ background: sceneGradient(`${scene.id}-${letter}`, index, project.templateId) }} />
                             )}
                             <span className="sv-preview-badge mono">Take {letter}</span>
                             {taking ? (
@@ -1029,7 +1015,7 @@ export default function StudioWorkspace({
                       ) : (
                         <motion.div
                           className="sv-art"
-                          style={{ background: gradientFor(scene.id) }}
+                          style={{ background: sceneGradient(scene.id, sceneIndex, project.templateId) }}
                           animate={{ scale: playing ? 1.06 : 1 }}
                           transition={{ duration: playing ? scene.duration : 0.3, ease: "linear" }}
                         >
@@ -1252,18 +1238,18 @@ export default function StudioWorkspace({
                   animate={
                     changed
                       ? {
-                          backgroundColor: ["#191921", "#38266b", "#191921"],
+                          backgroundColor: ["#191921", "#4a1730", "#191921"],
                           boxShadow: [
-                            "0 0 0 0 rgba(139,92,246,0)",
-                            "0 0 0 3px rgba(167,139,250,.9), 0 0 30px rgba(139,92,246,.65)",
-                            "0 0 0 0 rgba(139,92,246,0)",
+                            "0 0 0 0 rgba(236,72,153,0)",
+                            "0 0 0 3px rgba(251,146,60,.9), 0 0 30px rgba(236,72,153,.65)",
+                            "0 0 0 0 rgba(236,72,153,0)",
                           ],
                         }
                       : {}
                   }
                   transition={changed ? { duration: 0.9, repeat: 2 } : undefined}
                 >
-                  <div className="sv-scene-thumb" style={info.keeper?.videoUrl ? undefined : { background: gradientFor(row.id) }}>
+                  <div className="sv-scene-thumb" style={info.keeper?.videoUrl ? undefined : { background: sceneGradient(row.id, index, project.templateId) }}>
                     {info.keeper?.videoUrl ? (
                       <video muted playsInline preload="metadata" src={info.keeper.videoUrl} />
                     ) : (

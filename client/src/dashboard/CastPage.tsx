@@ -3,7 +3,7 @@ import { Loader2, MapPin, Package, Pencil, Plus, Search, Sparkles, Trash2, User,
 import { Link } from "react-router-dom";
 import { api, assetUrl, type Element, type Project, type SessionUser } from "../api";
 import DashboardShell from "./DashboardShell";
-import { cardGradient } from "./visuals";
+import { elementGradient } from "./visuals";
 
 function elementRefUrl(element: Element, ref: string): string {
   return /^https?:\/\//.test(ref) ? ref : assetUrl(element.projectId, ref);
@@ -175,7 +175,7 @@ export default function CastPage({
             const delBusy = busy === `del-${element.id}`;
             return (
               <article className="dash-cast-card" key={element.id}>
-                <div className="dash-cast-cover" style={{ background: cover ? undefined : cardGradient(element.name) }}>
+                <div className="dash-cast-cover" style={{ background: cover ? undefined : elementGradient(element.type, element.name) }}>
                   {cover ? (
                     <img src={elementRefUrl(element, cover)} alt={element.name} />
                   ) : (

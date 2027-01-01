@@ -1,4 +1,4 @@
-﻿.dash-app {
+.dash-app {
   --dash-bg: #08080f;
   --dash-panel: #141419;
   --dash-panel-2: #101015;
@@ -1989,3 +1989,144 @@
   align-content: stretch;
 }
 
+
+/* Poster-style artwork fallbacks */
+.dash-template-mini-art {
+  position: relative;
+  overflow: hidden;
+}
+
+.dash-template-mini-art i {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.18);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: 54px;
+  font-style: normal;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.08em;
+  text-shadow: 0 2px 24px rgba(0, 0, 0, 0.25);
+}
+
+.dash-cover-glyph,
+.dash-template-glyph,
+.dash-community-glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.16);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: clamp(76px, 9vw, 150px);
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -0.09em;
+  pointer-events: none;
+  text-shadow: 0 4px 40px rgba(0, 0, 0, 0.2);
+}
+
+.dash-template-glyph {
+  font-size: clamp(56px, 6vw, 92px);
+  color: rgba(255, 255, 255, 0.2);
+}
+
+.dash-cover-grain,
+.share-cover-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.16;
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.8) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 70% 60%, rgba(255, 255, 255, 0.55) 0 1px, transparent 1.5px);
+  background-size: 7px 7px, 11px 11px;
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}
+
+.dash-project-cover .dash-project-template,
+.dash-project-cover .dash-project-status {
+  z-index: 2;
+}
+
+.dash-community-cover {
+  position: relative;
+}
+
+.dash-community-glyph {
+  color: rgba(255, 255, 255, 0.22);
+  font-size: 64px;
+}
+
+/* Studio artwork poster treatment */
+.sv-art {
+  overflow: hidden;
+}
+
+.sv-art::before {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 72% 18%, rgba(255, 255, 255, 0.22), transparent 34%),
+    linear-gradient(115deg, transparent 48%, rgba(255, 255, 255, 0.08) 50%, transparent 52%);
+  content: "";
+  pointer-events: none;
+}
+
+.sv-art::after {
+  position: absolute;
+  inset: 0;
+  opacity: 0.14;
+  background-image:
+    radial-gradient(circle at 20% 30%, rgba(255, 255, 255, 0.8) 0 1px, transparent 1.5px),
+    radial-gradient(circle at 70% 60%, rgba(255, 255, 255, 0.55) 0 1px, transparent 1.5px);
+  background-size: 7px 7px, 11px 11px;
+  content: "";
+  mix-blend-mode: soft-light;
+  pointer-events: none;
+}
+
+.sv-art-title,
+.sv-art-sub {
+  position: relative;
+  z-index: 1;
+}
+
+.sv-scene-thumb-art {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.28), transparent 46%),
+    linear-gradient(135deg, transparent 52%, rgba(255, 255, 255, 0.09) 54%, transparent 56%);
+}
+
+.sv-scene-thumb-art::after {
+  position: absolute;
+  inset: 0;
+  opacity: 0.14;
+  background-image: radial-gradient(circle at 30% 30%, rgba(255, 255, 255, 0.7) 0 1px, transparent 1.5px);
+  background-size: 8px 8px;
+  content: "";
+  mix-blend-mode: soft-light;
+}
+
+/* Public share artwork */
+.share-cover {
+  position: relative;
+  overflow: hidden;
+}
+
+.share-cover-glyph {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: rgba(255, 255, 255, 0.2);
+  font-family: "Plus Jakarta Sans", system-ui, sans-serif;
+  font-size: clamp(70px, 12vw, 170px);
+  font-weight: 800;
+  letter-spacing: -0.09em;
+  line-height: 1;
+}

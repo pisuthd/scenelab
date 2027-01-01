@@ -3,7 +3,7 @@ import { Compass, Eye, GitFork, Loader2, Search } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { api, type CommunityShareCard, type SessionUser, type Template } from "../api";
 import DashboardShell from "./DashboardShell";
-import { cardGradient } from "./visuals";
+import { templateGradient } from "./visuals";
 
 export default function CommunityPage({
   user,
@@ -127,9 +127,9 @@ export default function CommunityPage({
                 type="button"
                 className="dash-community-cover"
                 onClick={() => navigate(`/share/${share.id}`)}
-                style={{ background: share.coverUrl ? undefined : cardGradient(share.id) }}
+                style={{ background: share.coverUrl ? undefined : templateGradient(share.templateId, share.id) }}
               >
-                {share.coverUrl ? <img src={share.coverUrl} alt={share.title} loading="lazy" /> : <Compass size={28} />}
+                {share.coverUrl ? <img src={share.coverUrl} alt={share.title} loading="lazy" /> : <span className="dash-community-glyph" aria-hidden="true">{share.title.charAt(0)}</span>}
                 <span className="dash-community-template">{share.templateId ?? "project"}</span>
               </button>
               <div className="dash-community-body">

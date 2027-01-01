@@ -1,21 +1,10 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { motion } from "framer-motion";
-import { ArrowLeft, GitFork, Loader2, MapPin, Package, Sparkles, User } from "lucide-react";
+import { ArrowLeft, GitFork, Loader2, MapPin, Package, User } from "lucide-react";
 import { api, type CommunityShareDetail, type SessionUser } from "./api";
 import Logo from "./Logo";
-
-function gradientFor(seed: string): string {
-  const palette = [
-    "linear-gradient(135deg,#fb7185,#f97316 56%,#7c2d12)",
-    "linear-gradient(135deg,#f472b6,#db2777 54%,#831843)",
-    "linear-gradient(135deg,#fbbf24,#f97316 55%,#9a3412)",
-    "linear-gradient(135deg,#fda4af,#e11d48 54%,#4c0519)",
-  ];
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
-  return palette[hash % palette.length];
-}
+import { elementGradient, templateGradient } from "./dashboard/visuals";
 
 export default function PublicSharePage({
   shareId,
@@ -102,8 +91,17 @@ export default function PublicSharePage({
       ) : (
         <motion.main className="share-main" initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }}>
           <section className="share-hero">
-            <div className="share-cover" style={share.coverUrl ? undefined : { background: gradientFor(share.id) }}>
-              {share.coverUrl ? <img src={share.coverUrl} alt={share.title} /> : <Sparkles size={30} />}
+            <div className="share-cover" style={share.coverUrl ? undefined : { background: templateGradient(share.templateId, share.id) }}>
+              {share.coverUrl ? (
+                <img src={share.coverUrl} alt={share.title} />
+              ) : (
+                <>
+                  <span className="share-cover-glyph" aria-hidden="true">
+                    {share.title.charAt(0)}
+                  </span>
+                  <span className="share-cover-grain" aria-hidden="true" />
+                </>
+              )}
             </div>
             <div className="share-hero-copy">
               <p className="share-eyebrow mono">
@@ -169,7 +167,7 @@ export default function PublicSharePage({
                 const Icon = element.type === "character" ? User : element.type === "location" ? MapPin : Package;
                 return (
                   <div className="share-element" key={element.id}>
-                    <div className="share-element-thumb" style={element.previewUrl ? undefined : { background: gradientFor(element.id) }}>
+                    <div className="share-element-thumb" style={element.previewUrl ? undefined : { background: elementGradient(element.type, element.id) }}>
                       {element.previewUrl ? <img src={element.previewUrl} alt={element.name} /> : <Icon size={20} />}
                     </div>
                     <div>
