@@ -1,10 +1,17 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronDown, Layers, LayoutGrid, Search, Server, Shapes, Trash2 } from "lucide-react";
-import { Link, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
+import { ChevronDown, Compass, Layers, LayoutGrid, Search, Server, Shapes, Trash2 } from "lucide-react";
+import { Link, Navigate, Route, Routes, useLocation, useNavigate, useParams } from "react-router-dom";
 import Landing from "./Landing";
 import MentionTextarea from "./MentionTextarea";
+import PublicSharePage from "./PublicSharePage";
+import StudioWorkspace from "./StudioWorkspace";
+import DashboardCastPage from "./dashboard/CastPage";
+import DashboardCommunityPage from "./dashboard/CommunityPage";
+import DashboardProjectsPage from "./dashboard/ProjectsPage";
+import DashboardSettingsPage from "./dashboard/SettingsPage";
+import DashboardTemplatesPage from "./dashboard/TemplatesPage";
 import { Brand } from "./Logo";
-import { api, assetUrl, type Cut, type Element, type Overview, type Project, type SandboxRow, type Scene, type SessionUser, type Story, type Take, type Template } from "./api";
+import { api, assetUrl, type CommunityShareCard, type Cut, type Element, type Overview, type Project, type SandboxRow, type Scene, type SessionUser, type Story, type Take, type Template } from "./api";
 
 interface ChatMessage {
   role: "user" | "assistant";
@@ -77,8 +84,12 @@ function displayName(user: SessionUser): string {
 }
 
 export default function App() {
+  const location = useLocation();
+  const navigate = useNavigate();
   const [user, setUser] = useState<SessionUser | null>(null);
   const [loading, setLoading] = useState(true);
+  const [remixing, setRemixing] = useState(false);
+  const [remixError, setRemixError] = useState("");
 
   useEffect(() => {
     api
@@ -88,8 +99,60 @@ export default function App() {
       .finally(() => setLoading(false));
   }, []);
 
-  if (loading) return <div className="center"><p className="muted">Loading…</p></div>;
-  if (!user) return <Landing onLogin={setUser} />;
+  useEffect(() => {
+    if (!user) return;
+    const params = new URLSearchParams(location.search);
+    const pending = params.get("remix") || localStorage.getItem("scenelab_pending_remix");
+    if (!pending) return;
+    let alive = true;
+    setRemixing(true);
+    setRemixError("");
+    api
+      .remix(pending)
+      .then((result) => {
+        if (!alive) return;
+        localStorage.removeItem("scenelab_pending_remix");
+        navigate(`/projects/${result.projectId}`, { replace: true });
+      })
+      .catch((cause) => {
+        if (!alive) return;
+        localStorage.removeItem("scenelab_pending_remix");
+        setRemixError(cause instanceof Error ? cause.message : String(cause));
+      })
+      .finally(() => {
+        if (alive) setRemixing(false);
+      });
+    return () => {
+      alive = false;
+    };
+  }, [user, location.search, navigate]);
+
+  if (loading || remixing) {
+    return <div className="center"><p className="muted">{remixing ? "Remixing project…" : "Loading…"}</p></div>;
+  }
+  if (remixError) {
+    return (
+      <div className="center">
+        <div className="card">
+          <p className="error">Remix failed: {remixError}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setRemixError("");
+              navigate("/community");
+            }}
+          >
+            Open community
+          </button>
+        </div>
+      </div>
+    );
+  }
+  if (!user) {
+    const shareMatch = location.pathname.match(/^\/share\/([^/]+)/);
+    if (shareMatch) return <PublicSharePage shareId={decodeURIComponent(shareMatch[1])} user={null} />;
+    return <Landing onLogin={setUser} />;
+  }
 
   const userId = user.id;
   const onLogout = () => {
@@ -101,15 +164,24 @@ export default function App() {
   };
   return (
     <Routes>
-      <Route path="/" element={<ProjectsPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
-      <Route path="/templates" element={<TemplatesPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
-      <Route path="/elements" element={<ElementsPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/" element={<DashboardProjectsPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/templates" element={<DashboardTemplatesPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/elements" element={<DashboardCastPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/community" element={<DashboardCommunityPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/settings" element={<DashboardSettingsPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/trash" element={<TrashPage user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
       <Route path="/sandbox" element={<SandboxPage userId={userId} user={user} onLogout={onLogout} onSaveName={onSaveName} />} />
+      <Route path="/share/:shareId" element={<PublicShareRoute user={user} />} />
       <Route path="/projects/:projectId" element={<CanvasRoute userId={userId} user={user} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );
+}
+
+function PublicShareRoute({ user }: { user: SessionUser }) {
+  const { shareId } = useParams();
+  if (!shareId) return <Navigate to="/community" replace />;
+  return <PublicSharePage shareId={shareId} user={user} />;
 }
 
 function CanvasRoute({ userId, user }: { userId: string; user: SessionUser }) {
@@ -125,7 +197,7 @@ function StudioShell({
   onSaveName,
   children,
 }: {
-  active: "projects" | "templates" | "elements" | "trash" | "sandbox";
+  active: "projects" | "templates" | "elements" | "community" | "trash" | "sandbox";
   user: SessionUser;
   onLogout: () => void;
   onSaveName: (name: string) => Promise<void>;
@@ -150,6 +222,10 @@ function StudioShell({
           <Link className={`studio-navlink ${active === "elements" ? "active" : ""}`} to="/elements">
             <Shapes size={18} />
             Elements
+          </Link>
+          <Link className={`studio-navlink ${active === "community" ? "active" : ""}`} to="/community">
+            <Compass size={18} />
+            Community
           </Link>
           <Link className={`studio-navlink ${active === "trash" ? "active" : ""}`} to="/trash">
             <Trash2 size={18} />
@@ -378,6 +454,159 @@ function CreateProjectModal({
   );
 }
 
+function CommunityPage({
+  user,
+  onLogout,
+  onSaveName,
+}: {
+  user: SessionUser;
+  onLogout: () => void;
+  onSaveName: (name: string) => Promise<void>;
+}) {
+  const navigate = useNavigate();
+  const [shares, setShares] = useState<CommunityShareCard[]>([]);
+  const [templates, setTemplates] = useState<Template[]>([]);
+  const [query, setQuery] = useState("");
+  const [template, setTemplate] = useState("");
+  const [sort, setSort] = useState("recent");
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [remixingId, setRemixingId] = useState("");
+
+  useEffect(() => {
+    api.templates().then(setTemplates).catch(() => undefined);
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    setError("");
+    const timer = window.setTimeout(
+      () => {
+        api
+          .community({ q: query.trim() || undefined, template: template || undefined, sort, limit: 48 })
+          .then((rows) => {
+            if (alive) setShares(rows);
+          })
+          .catch((cause) => {
+            if (alive) setError(String(cause));
+          })
+          .finally(() => {
+            if (alive) setLoading(false);
+          });
+      },
+      query ? 220 : 0,
+    );
+    return () => {
+      alive = false;
+      window.clearTimeout(timer);
+    };
+  }, [query, template, sort]);
+
+  const remix = async (share: CommunityShareCard) => {
+    if (remixingId) return;
+    setRemixingId(share.id);
+    setError("");
+    try {
+      const result = await api.remix(share.id);
+      navigate(`/projects/${result.projectId}`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause));
+      setRemixingId("");
+    }
+  };
+
+  return (
+    <StudioShell active="community" user={user} onLogout={onLogout} onSaveName={onSaveName}>
+      <header className="studio-topbar">
+        <div className="studio-title">
+          <h1>Community</h1>
+          <p>Shared projects you can remix into your own studio</p>
+        </div>
+      </header>
+
+      <section className="studio-section">
+        <div className="gallery-toolbar">
+          <label className="studio-search">
+            <Search size={15} />
+            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search shared projects" />
+          </label>
+          <select value={template} onChange={(event) => setTemplate(event.target.value)} aria-label="Filter by template">
+            <option value="">All templates</option>
+            {templates.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+          <select value={sort} onChange={(event) => setSort(event.target.value)} aria-label="Sort shared projects">
+            <option value="recent">Newest</option>
+            <option value="remixes">Most remixed</option>
+            <option value="oldest">Oldest</option>
+          </select>
+        </div>
+        {error && <p className="error">{error}</p>}
+        {loading ? (
+          <p className="muted">Loading shared projects…</p>
+        ) : shares.length === 0 ? (
+          <div className="studio-placeholder">
+            <span className="studio-placeholder-icon">
+              <Compass size={26} />
+            </span>
+            <p className="muted">No shared projects yet. Open a project and press Share to publish the first one.</p>
+          </div>
+        ) : (
+          <div className="gallery-grid">
+            {shares.map((share, index) => (
+              <article className="gallery-card" key={share.id}>
+                <button
+                  type="button"
+                  className="gallery-cover"
+                  onClick={() => navigate(`/share/${share.id}`)}
+                  style={
+                    share.coverUrl
+                      ? undefined
+                      : { background: STUDIO_GRADIENTS[index % STUDIO_GRADIENTS.length] }
+                  }
+                >
+                  {share.coverUrl ? <img src={share.coverUrl} alt={share.title} loading="lazy" /> : <Compass size={26} />}
+                  <span className="gallery-template mono">{share.templateId ?? "project"}</span>
+                </button>
+                <div className="gallery-body">
+                  <div className="gallery-title">
+                    <strong>{share.title}</strong>
+                    <span className="mono muted">@{share.creator}</span>
+                  </div>
+                  <p className="muted small">
+                    {share.sceneCount} scenes · {share.duration}s · {share.forkCount} remix{share.forkCount === 1 ? "" : "es"}
+                  </p>
+                  <div className="gallery-actions">
+                    <button
+                      type="button"
+                      className="studio-btn studio-btn-secondary"
+                      onClick={() => navigate(`/share/${share.id}`)}
+                    >
+                      View plan
+                    </button>
+                    <button
+                      type="button"
+                      className="studio-btn studio-btn-gradient"
+                      disabled={Boolean(remixingId)}
+                      onClick={() => void remix(share)}
+                    >
+                      {remixingId === share.id ? "Remixing…" : "Remix"}
+                    </button>
+                  </div>
+                </div>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+    </StudioShell>
+  );
+}
+
 function ProjectsPage({
   userId,
   user,
@@ -433,6 +662,11 @@ function ProjectsPage({
                 <p className="muted small">
                   {project.templateId ?? "blank"} · {project.aspectRatio} {project.resolution}
                 </p>
+                {project.remixOf ? (
+                  <p className="muted small remix-badge">
+                    Remix of {project.remixOf.title} · @{project.remixOf.creator}
+                  </p>
+                ) : null}
               </div>
             </Link>
           ))}
@@ -965,17 +1199,18 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
   const recorderRef = useRef<MediaRecorder | null>(null);
 
   const load = async () => {
-    const [proj, st, sc, el] = await Promise.all([
-      api.project(projectId),
+    const project = await api.project(projectId);
+    // Flush pending agent operations before reading, so a freshly planned film is visible.
+    await api.sync(projectId).catch(() => undefined);
+    const [st, sc, el] = await Promise.all([
       api.stories(projectId),
       api.scenes(projectId),
       api.elements(projectId),
     ]);
-    setProject(proj);
+    setProject(project);
     setStories(st);
     setScenes(sc);
     setElements(el);
-    await api.sync(projectId).catch(() => undefined);
     const rows: Record<string, Take[]> = {};
     for (const scene of sc) rows[scene.id] = await api.takes(scene.id);
     setTakes(rows);
@@ -996,14 +1231,16 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
 
-  const run = async (key: string, action: () => Promise<unknown>) => {
+  const run = async (key: string, action: () => Promise<unknown>): Promise<unknown> => {
     setBusy(key);
     setError("");
     try {
-      await action();
+      const result = await action();
       await load();
+      return result;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+      return undefined;
     } finally {
       setBusy("");
     }
@@ -1078,7 +1315,7 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     }
   };
 
-  const sendChat = async (override?: string) => {
+  const sendChat = async (override?: string, sceneIdOverride?: string | null) => {
     const text = (override ?? chatText).trim();
     if (!text || sending) return;
     const before = scenes;
@@ -1095,7 +1332,8 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
       })();
     };
     try {
-      const { runId } = await api.chat(projectId, text, selectedScene || undefined);
+      const targetScene = sceneIdOverride === undefined ? selectedScene || undefined : sceneIdOverride ?? undefined;
+      const { runId } = await api.chat(projectId, text, targetScene);
       setMessages((rows) => [...rows, { role: "assistant", text: "" }]);
       const source = new EventSource(`/api/projects/${projectId}/stream/${runId}`);
       source.onmessage = (event) => {
@@ -1127,203 +1365,41 @@ function Canvas({ projectId, userId, user }: { projectId: string; userId: string
     }
   };
 
-  return (
-    <div className="page canvas">
-      <header className="topbar">
-        <button onClick={() => navigate("/")}>← Projects</button>
-        <Brand />
-        <strong>{project?.name ?? "…"}</strong>
-        <span className="muted">
-          {project?.aspectRatio} {project?.resolution}
-        </span>
-        <span className="chip">${(user.creditCents / 100).toFixed(2)}</span>
-        <span className="spacer" />
-        <button
-          disabled={busy === "render"}
-          onClick={() =>
-            void run("render", async () => {
-              const result = await api.render(projectId);
-              setRenderUrl(result.url);
-              setRenderCheck(result.check ?? "");
-            })
-          }
-        >
-          {busy === "render" ? "Rendering…" : "Render cut"}
-        </button>
-      </header>
-
-      {notFound ? (
+  if (notFound) {
+    return (
+      <div className="center">
         <p className="card">
           Project not found. <Link to="/">Back to projects</Link>
         </p>
-      ) : (
-        error && <p className="error">{error}</p>
-      )}
-      {busy === "render" && <p className="muted">Rendering cut…</p>}
-
-      {renderUrl && (
-        <section className="card">
-          <h2>Final cut</h2>
-          <video controls src={renderUrl} className="final" />
-          <a href={renderUrl}>download</a>
-          {renderCheck ? <pre className="render-check mono">{renderCheck}</pre> : null}
-        </section>
-      )}
-
-      <div className="columns">
-        <div className="col">
-          <Elements
-            projectId={projectId}
-            elements={elements}
-            scenes={scenes}
-            busy={busy}
-            onSelect={setSelectedScene}
-            onAdd={(type, name, look) =>
-              void run("element", async () => {
-                await api.addElement(projectId, { type, name, look });
-              })
-            }
-            onGenerate={(elementId) =>
-              void run(`ref-${elementId}`, async () => {
-                await api.generateRef(projectId, elementId);
-              })
-            }
-          />
-
-          <Scenes
-            projectId={projectId}
-            stories={stories}
-            scenes={scenes}
-            elements={elements}
-            selected={selectedScene}
-            busy={busy}
-            changed={changedScenes}
-            onSelect={setSelectedScene}
-            onAdd={(storyId, title) =>
-              void run("scene", async () => {
-                await api.addScene(projectId, { storyId, title, duration: 4, ratio: project?.aspectRatio ?? "16:9" });
-              })
-            }
-            onAddStory={(title) =>
-              void run("story", async () => {
-                await api.addStory(projectId, title);
-              })
-            }
-            onApproveAll={() =>
-              void run("approve-all", async () => {
-                for (const row of scenes) {
-                  if (row.promptStatus !== "approved") await api.patchScene(row.id, { promptStatus: "approved" });
-                }
-              })
-            }
-          />
-        </div>
-
-        <div className="col main">
-          {scene && (
-            <SceneCard
-              key={scene.id}
-              scene={scene}
-              elements={elements}
-              takes={takes[scene.id] ?? []}
-              busy={busy}
-              changed={changedScenes.has(scene.id)}
-              onPatch={(body) => void run(`patch-${scene.id}`, async () => { await api.patchScene(scene.id, body); })}
-              onGenerate={() =>
-                void run(`take-${scene.id}`, async () => {
-                  const rows = await api.addTake(scene.id);
-                  const take = rows[0];
-                  if (take) await api.generateTake(scene.id, take.id);
-                })
-              }
-              onSelect={(takeId) =>
-                void run(`select-${takeId}`, async () => {
-                  await api.selectTake(scene.id, takeId);
-                })
-              }
-            />
-          )}
-
-          <section className="card">
-            <h2>
-              Chat{" "}
-              <span className="chip editing-chip">
-                {scene ? `Editing: ${scene.title || "Scene"}` : "Whole film"}
-              </span>
-            </h2>
-            <div className="chat-actions">
-              <button type="button" className="chip chip-btn" onClick={() => setChatText("Plan a micro-drama: ")}>
-                Plan film
-              </button>
-              <button type="button" className="chip chip-btn" onClick={() => void sendChat("Write the prompts for the selected scene.")}>
-                Write prompts
-              </button>
-              <button type="button" className="chip chip-btn" onClick={() => void sendChat("Move the selected scene earlier in the order.")}>
-                Move earlier
-              </button>
-              <button type="button" className="chip chip-btn" onClick={() => void sendChat("Generate a new take for the selected scene.")}>
-                New take
-              </button>
-            </div>
-            <div className="chat">
-              {messages.length === 0 && <p className="muted">Ask the sandbox agent about this project.</p>}
-              {messages.map((message, index) => (
-                <div key={index} className={`bubble ${message.role}`}>
-                  {message.text || "…"}
-                </div>
-              ))}
-            </div>
-            <div className="row">
-              <input
-                value={chatText}
-                onChange={(event) => setChatText(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") void sendChat();
-                }}
-                placeholder="Message the agent"
-              />
-              <button
-                type="button"
-                className={listening ? "mic-btn listening" : "mic-btn"}
-                onClick={() => (listening ? stopMic() : void startMic())}
-                aria-label={listening ? "Stop dictation" : "Dictate with microphone"}
-              >
-                {listening ? "Stop mic" : "Mic"}
-              </button>
-              <button onClick={() => void sendChat()} disabled={sending}>
-                {sending ? "…" : "Send"}
-              </button>
-            </div>
-            <p className="muted small">Signed in as {user.email}. Actions: generate refs/takes in the canvas.</p>
-          </section>
-
-          <SandboxPanel
-            userId={userId}
-            projectId={projectId}
-            row={sandbox}
-            overview={overview}
-            busy={busy}
-            onAction={(key, action) => void run(key, action)}
-          />
-        </div>
       </div>
-      <SceneStrip
-        scenes={scenes}
-        takes={takes}
-        selected={selectedScene}
-        onSelect={setSelectedScene}
-        onReorder={(draggedId, targetId) =>
-          void run("reorder", async () => {
-            const order = scenes.map((scene) => scene.id).filter((id) => id !== draggedId);
-            const targetIndex = order.indexOf(targetId);
-            order.splice(targetIndex < 0 ? order.length : targetIndex, 0, draggedId);
-            for (let index = 0; index < order.length; index += 1) {
-              await api.patchScene(order[index], { order: index });
-            }
-          })
-        }
-      />
-    </div>
+    );
+  }
+  if (!project) return <div className="center"><p className="muted">Loading…</p></div>;
+  return (
+    <StudioWorkspace
+      userId={userId}
+      user={user}
+      project={project}
+      storyId={stories[0]?.id}
+      scenes={scenes}
+      elements={elements}
+      takes={takes}
+      sandbox={sandbox}
+      busy={busy}
+      error={error}
+      selectedScene={selectedScene}
+      onSelectScene={setSelectedScene}
+      changedScenes={changedScenes}
+      messages={messages}
+      chatText={chatText}
+      onChatTextChange={setChatText}
+      sending={sending}
+      listening={listening}
+      onStartMic={() => void startMic()}
+      onStopMic={stopMic}
+      onSendChat={(text, sceneId) => void sendChat(text, sceneId)}
+      run={run}
+    />
   );
 }
 
@@ -1497,7 +1573,7 @@ function SandboxPanel({
         </dl>
       )}
       <div className="row">
-        <button disabled={Boolean(row) || busy === "sandbox-boot"} onClick={() => onAction("sandbox-boot", () => api.bootSandbox(userId))}>
+        <button disabled={(row != null && row.phase !== "stopped") || busy === "sandbox-boot"} onClick={() => onAction("sandbox-boot", () => api.bootSandbox(userId))}>
           {busy === "sandbox-boot" ? "Booting…" : "Boot"}
         </button>
         <button disabled={!row || busy === "sandbox-suspend"} onClick={() => onAction("sandbox-suspend", () => api.suspendSandbox(userId))}>
@@ -1608,7 +1684,7 @@ function SandboxPage({
             </dl>
           )}
           <div className="row">
-            <button disabled={Boolean(row) || busy === "sandbox-boot"} onClick={() => void run("sandbox-boot", () => api.bootSandbox(userId))}>
+            <button disabled={(row != null && row.phase !== "stopped") || busy === "sandbox-boot"} onClick={() => void run("sandbox-boot", () => api.bootSandbox(userId))}>
               {busy === "sandbox-boot" ? "Booting…" : "Boot"}
             </button>
             <button disabled={!row || busy === "sandbox-suspend"} onClick={() => void run("sandbox-suspend", () => api.suspendSandbox(userId))}>

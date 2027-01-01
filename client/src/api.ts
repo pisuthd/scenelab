@@ -16,6 +16,68 @@ export interface Project {
   aspectRatio: string;
   resolution: string;
   templateId?: string;
+  createdAt: string;
+  updatedAt: string;
+  remixOf?: { shareId: string; title: string; creator: string };
+}
+
+export interface CommunityShareCard {
+  id: string;
+  title: string;
+  description: string | null;
+  templateId: string | null;
+  creator: string;
+  coverUrl: string | null;
+  sceneCount: number;
+  elementCount: number;
+  duration: number;
+  forkCount: number;
+  visibility: "public" | "unlisted";
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CommunityShareScene {
+  index: number;
+  title: string;
+  description: string;
+  duration: number;
+  ratio: string;
+  promptStatus: "draft" | "approved";
+  cast: Array<{ name: string; token: string }>;
+}
+
+export interface CommunityShareElement {
+  id: string;
+  type: Element["type"];
+  name: string;
+  look: string;
+  token: string;
+  previewUrl: string | null;
+}
+
+export interface CommunityShareDetail extends CommunityShareCard {
+  aspectRatio: string;
+  resolution: string;
+  logline: string | null;
+  stories: Array<{ id: string; title: string; summary?: string; order: number }>;
+  scenes: CommunityShareScene[];
+  elements: CommunityShareElement[];
+  takes: number;
+}
+
+export interface ProjectShare {
+  id: string;
+  title: string;
+  description: string | null;
+  visibility: "public" | "unlisted";
+  url: string;
+  forkCount: number;
+  sceneCount: number;
+  duration: number;
+  snapshotVersion: number;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface Story {
@@ -122,8 +184,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 export const api = {
   templates: () => request<Template[]>("/templates"),
   projects: (userId: string) => request<Project[]>(`/projects?userId=${encodeURIComponent(userId)}`),
-  createProject: (body: { userId: string; name: string; templateId?: string }) =>
-    request<Project>("/projects", { method: "POST", body: JSON.stringify(body) }),
+  createProject: (body: {
+    userId: string;
+    name: string;
+    templateId?: string;
+    logline?: string;
+    aspectRatio?: string;
+    genre?: string;
+    style?: string;
+  }) => request<Project>("/projects", { method: "POST", body: JSON.stringify(body) }),
   project: (id: string) => request<Project>(`/projects/${id}`),
   stories: (id: string) => request<Story[]>(`/projects/${id}/stories`),
   addStory: (id: string, title: string) =>
@@ -151,8 +220,8 @@ export const api = {
       { method: "POST", body: "{}" },
     ),
   takes: (sceneId: string) => request<Take[]>(`/scenes/${sceneId}/takes`),
-  addTake: (sceneId: string) =>
-    request<Take[]>(`/scenes/${sceneId}/takes`, { method: "POST", body: JSON.stringify({ count: 1 }) }),
+  addTake: (sceneId: string, count = 1) =>
+    request<Take[]>(`/scenes/${sceneId}/takes`, { method: "POST", body: JSON.stringify({ count }) }),
   generateTake: (sceneId: string, takeId: string) =>
     request<Take>(`/scenes/${sceneId}/takes/${takeId}/generate`, { method: "POST" }),
   selectTake: (sceneId: string, takeId: string) =>
@@ -190,6 +259,26 @@ export const api = {
     if (!response.ok) throw new Error(text.slice(0, 200) || `${response.status}`);
     return JSON.parse(text) as { transcript: string };
   },
+  community: (params: { q?: string; template?: string; sort?: string; limit?: number } = {}) => {
+    const query = new URLSearchParams();
+    if (params.q) query.set("q", params.q);
+    if (params.template) query.set("template", params.template);
+    if (params.sort) query.set("sort", params.sort);
+    if (params.limit) query.set("limit", String(params.limit));
+    const suffix = query.toString();
+    return request<CommunityShareCard[]>(`/community${suffix ? `?${suffix}` : ""}`);
+  },
+  communityShare: (id: string) => request<CommunityShareDetail>(`/community/${encodeURIComponent(id)}`),
+  remix: (id: string) =>
+    request<{ projectId: string; shareId: string }>(`/community/${encodeURIComponent(id)}/remix`, { method: "POST" }),
+  projectShare: (projectId: string) => request<ProjectShare | null>(`/projects/${projectId}/share`),
+  publishShare: (
+    projectId: string,
+    body: { title?: string; description?: string; visibility?: "public" | "unlisted" },
+  ) => request<ProjectShare>(`/projects/${projectId}/share`, { method: "POST", body: JSON.stringify(body) }),
+  updateShare: (id: string, body: { title?: string; description?: string; visibility?: "public" | "unlisted" }) =>
+    request<ProjectShare>(`/shares/${id}`, { method: "PATCH", body: JSON.stringify(body) }),
+  unshare: (id: string) => request<{ ok: boolean }>(`/shares/${encodeURIComponent(id)}`, { method: "DELETE" }),
   overview: () => request<Overview>("/overview"),
   timings: () => request<Array<{ at: string; kind: string; ms: number; [key: string]: unknown }>>("/timings"),
   authMe: () => request<SessionUser>("/auth/me"),

@@ -1,0 +1,1775 @@
+import { useEffect, useRef, useState, type CSSProperties, type DragEvent, type ReactNode } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { Link } from "react-router-dom";
+import {
+  ArrowUp,
+  Check,
+  Copy,
+  Download,
+  GitFork,
+  Loader2,
+  MapPin,
+  Mic,
+  Package,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Pause,
+  Play,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  Share2,
+  Sparkles,
+  User,
+  X,
+} from "lucide-react";
+import MentionTextarea from "./MentionTextarea";
+import Logo from "./Logo";
+import {
+  api,
+  assetUrl,
+  type Element,
+  type Project,
+  type ProjectShare,
+  type SandboxRow,
+  type Scene,
+  type SessionUser,
+  type Take,
+} from "./api";
+
+export interface StudioMessage {
+  role: "user" | "assistant";
+  text: string;
+}
+
+export interface StudioWorkspaceProps {
+  userId: string;
+  user: SessionUser;
+  project: Project;
+  storyId?: string;
+  scenes: Scene[];
+  elements: Element[];
+  takes: Record<string, Take[]>;
+  sandbox: SandboxRow | null;
+  busy: string;
+  error: string;
+  selectedScene: string;
+  onSelectScene: (id: string) => void;
+  changedScenes: Set<string>;
+  messages: StudioMessage[];
+  chatText: string;
+  onChatTextChange: (value: string) => void;
+  sending: boolean;
+  listening: boolean;
+  onStartMic: () => void;
+  onStopMic: () => void;
+  onSendChat: (text?: string, sceneId?: string | null) => void;
+  run: (key: string, action: () => Promise<unknown>) => Promise<unknown>;
+}
+
+const GRADIENTS = [
+  "linear-gradient(135deg,#fb7185,#f97316 56%,#7c2d12)",
+  "linear-gradient(135deg,#f472b6,#db2777 54%,#831843)",
+  "linear-gradient(135deg,#fbbf24,#f97316 55%,#9a3412)",
+  "linear-gradient(135deg,#fda4af,#e11d48 54%,#4c0519)",
+  "linear-gradient(135deg,#fcd34d,#fb7185 55%,#9f1239)",
+  "linear-gradient(135deg,#f59e0b,#be123c 55%,#450a0a)",
+];
+
+function gradientFor(seed: string): string {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) hash = (hash * 31 + seed.charCodeAt(i)) >>> 0;
+  return GRADIENTS[hash % GRADIENTS.length];
+}
+
+function formatDuration(ms: number): string {
+  if (!Number.isFinite(ms)) return "—";
+  return ms < 1000 ? `${Math.round(ms)}ms` : `${(ms / 1000).toFixed(1)}s`;
+}
+
+function formatSeconds(value: number): string {
+  const sec = Math.max(0, Math.floor(value));
+  return `00:${String(sec).padStart(2, "0")}`;
+}
+
+function ElementThumb({ element, icon }: { element: Element; icon: ReactNode }) {
+  const [broken, setBroken] = useState(false);
+  const cover = element.refs[0];
+  return (
+    <div className="sv-element-thumb" style={{ background: cover && !broken ? undefined : gradientFor(element.id) }}>
+      {cover && !broken ? (
+        <img src={refUrl(element, cover)} alt={element.name} onError={() => setBroken(true)} />
+      ) : (
+        icon
+      )}
+    </div>
+  );
+}
+
+function refUrl(element: Element, ref: string): string {
+  return /^https?:\/\//.test(ref) ? ref : assetUrl(element.projectId, ref);
+}
+
+function parseScene(scene: Scene): { beat: string; shot: string; dialogue: string } {
+  const parts = (scene.description ?? "")
+    .split("|")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const dialoguePart = parts.find((part) => /^dialogue:/i.test(part));
+  const dialogue = dialoguePart ? dialoguePart.replace(/^dialogue:\s*/i, "") : "";
+  const rest = parts.filter((part) => part !== dialoguePart);
+  const beat = rest[0] ?? "";
+  const shot = rest[1] ?? "";
+  return { beat, shot, dialogue };
+}
+
+function sceneVisualState(
+  scene: Scene,
+  sceneTakes: Take[],
+  busy: string,
+): { status: "draft" | "approved" | "generating" | "ready" | "failed"; keeper?: Take; generating: boolean } {
+  const generating =
+    busy === `take-${scene.id}` ||
+    busy === `variants-${scene.id}` ||
+    sceneTakes.some((take) => take.status === "running" || take.status === "pending");
+  const keeper = sceneTakes.find((take) => take.selected && take.videoPath) ?? sceneTakes.find((take) => take.videoPath);
+  const failed =
+    !generating && !keeper && sceneTakes.length > 0 && sceneTakes.every((take) => take.status === "failed");
+  if (generating) return { status: "generating", keeper, generating };
+  if (keeper) return { status: "ready", keeper, generating };
+  if (failed) return { status: "failed", keeper, generating };
+  return { status: scene.promptStatus === "approved" ? "approved" : "draft", keeper, generating };
+}
+
+function StatusPill({ status }: { status: string }) {
+  return (
+    <span className={`sv-pill sv-st-${status}`}>
+      {status === "generating" ? <Loader2 size={10} className="sv-spin" /> : <span className="sv-dot" />}
+      {status}
+    </span>
+  );
+}
+
+function Modal({
+  title,
+  description,
+  children,
+  onClose,
+}: {
+  title: string;
+  description?: ReactNode;
+  children?: ReactNode;
+  onClose: () => void;
+}) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <motion.div
+      className="sv-modal-overlay"
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget) onClose();
+      }}
+    >
+      <motion.div
+        className="sv-modal"
+        role="dialog"
+        aria-modal="true"
+        aria-label={title}
+        initial={{ opacity: 0, y: 12, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        exit={{ opacity: 0, y: 8, scale: 0.97 }}
+        transition={{ duration: 0.16 }}
+      >
+        <h2>{title}</h2>
+        {description ? <div className="sv-modal-desc">{description}</div> : null}
+        {children}
+      </motion.div>
+    </motion.div>
+  );
+}
+
+function MessageBody({ text }: { text: string }) {
+  const lines = text.split("\n");
+  const blocks: ReactNode[] = [];
+  let table: string[][] | null = null;
+  let listKey = 0;
+  const flushTable = () => {
+    if (!table) return;
+    const rows = table;
+    table = null;
+    blocks.push(
+      <div className="sv-plan-wrap" key={`t-${listKey++}`}>
+        <table className="sv-plan">
+          <tbody>
+            {rows.map((cells, rowIndex) => (
+              <tr key={rowIndex}>
+                {cells.map((cell, cellIndex) => (
+                  <td key={cellIndex}>{cell}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>,
+    );
+  };
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+    if (line.startsWith("|") && line.endsWith("|")) {
+      const cells = line
+        .slice(1, -1)
+        .split("|")
+        .map((cell) => cell.trim());
+      if (cells.every((cell) => /^:?-{2,}:?$/.test(cell))) continue;
+      table = table ?? [];
+      table.push(cells);
+      continue;
+    }
+    flushTable();
+    if (!line) continue;
+    blocks.push(
+      <p className="sv-msg-p" key={`p-${listKey++}`}>
+        {rawLine}
+      </p>,
+    );
+  }
+  flushTable();
+  return <>{blocks}</>;
+}
+
+function formatEvent(raw: string): { time: string; kind: string; detail: string } {
+  const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
+  try {
+    const payload = JSON.parse(raw) as Record<string, unknown>;
+    const inner = (payload.event ?? payload.data ?? payload) as Record<string, unknown>;
+    const kind = String(inner.kind ?? inner.type ?? inner.event ?? inner.action ?? payload.type ?? "event");
+    const detail = String(
+      inner.machineId ?? inner.machine ?? inner.name ?? inner.id ?? inner.diskName ?? inner.message ?? "",
+    );
+    return { time, kind, detail: detail.slice(0, 48) };
+  } catch {
+    return { time, kind: "event", detail: raw.slice(0, 60) };
+  }
+}
+
+export default function StudioWorkspace({
+  userId,
+  user,
+  project,
+  storyId,
+  scenes,
+  elements,
+  takes,
+  sandbox,
+  busy,
+  error,
+  selectedScene,
+  onSelectScene,
+  changedScenes,
+  messages,
+  chatText,
+  onChatTextChange,
+  sending,
+  listening,
+  onStartMic,
+  onStopMic,
+  onSendChat,
+  run,
+}: StudioWorkspaceProps) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [scope, setScope] = useState<"scene" | "film">("scene");
+  const [variantMode, setVariantMode] = useState(false);
+  const [variantIds, setVariantIds] = useState<string[]>([]);
+  const [variantSceneId, setVariantSceneId] = useState<string | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [playProgress, setPlayProgress] = useState(0);
+  const [simulatedTime, setSimulatedTime] = useState(0);
+  const [sequence, setSequence] = useState(false);
+  const [studioOpen, setStudioOpen] = useState(false);
+  const [toast, setToast] = useState("");
+  const [dialog, setDialog] = useState<null | "render" | "restore" | "terminate" | "final" | "share">(null);
+  const [finalCut, setFinalCut] = useState<{ url: string; check?: string } | null>(null);
+  const [share, setShare] = useState<ProjectShare | null>(null);
+  const [shareTitle, setShareTitle] = useState("");
+  const [shareDescription, setShareDescription] = useState("");
+  const [shareVisibility, setShareVisibility] = useState<"public" | "unlisted">("public");
+  const [shareBusy, setShareBusy] = useState(false);
+  const [shareError, setShareError] = useState("");
+  const [elementFormOpen, setElementFormOpen] = useState(false);
+  const [elementType, setElementType] = useState<Element["type"]>("character");
+  const [elementName, setElementName] = useState("");
+  const [elementLook, setElementLook] = useState("");
+  const [dragging, setDragging] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<string | null>(null);
+  const [timings, setTimings] = useState<Array<{ at: string; kind: string; ms: number; [key: string]: unknown }>>([]);
+  const [checkpoint, setCheckpoint] = useState<{ point: string; createdAt: string } | null>(null);
+  const [events, setEvents] = useState<Array<{ time: string; kind: string; detail: string }>>([]);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const messagesRef = useRef<HTMLDivElement>(null);
+  const chatInputRef = useRef<HTMLTextAreaElement>(null);
+  const toastTimer = useRef<number | undefined>(undefined);
+  const sequenceTimer = useRef<number | undefined>(undefined);
+  const simTimer = useRef<number | undefined>(undefined);
+
+  const scene = scenes.find((row) => row.id === selectedScene) ?? scenes[0];
+  const sceneIndex = scene ? scenes.indexOf(scene) : -1;
+  const sceneTakes = scene ? (takes[scene.id] ?? []) : [];
+  const visual = scene ? sceneVisualState(scene, sceneTakes, busy) : undefined;
+  const meta = scene ? parseScene(scene) : { beat: "", shot: "", dialogue: "" };
+  const keeper = visual?.keeper;
+  const selectedTake =
+    sceneTakes.find((take) => take.selected && take.videoPath) ??
+    keeper ??
+    sceneTakes.find((take) => take.videoPath);
+
+  const ratioParts = (scene?.ratio || project.aspectRatio || "16:9").split(":").map(Number);
+  const previewRatio = ratioParts.length === 2 && ratioParts[0] > 0 && ratioParts[1] > 0 ? ratioParts[0] / ratioParts[1] : 16 / 9;
+  const totalDuration = scenes.reduce((sum, row) => sum + row.duration, 0);
+  const targetDuration = project.templateId === "micro-drama" ? 15 : null;
+  const latestTiming = (kind: string) => timings.find((row) => row.kind === kind);
+  const warmBoot = timings.find((row) => row.kind === "boot" && row.warm === true) ?? latestTiming("boot");
+
+  const notify = (message: string) => {
+    setToast(message);
+    window.clearTimeout(toastTimer.current);
+    toastTimer.current = window.setTimeout(() => setToast(""), 2600);
+  };
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(toastTimer.current);
+      window.clearInterval(sequenceTimer.current);
+      window.clearInterval(simTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    messagesRef.current?.scrollTo({ top: messagesRef.current.scrollHeight, behavior: "smooth" });
+  }, [messages, sending]);
+
+  useEffect(() => {
+    setPlaying(false);
+    setPlayProgress(0);
+    setSimulatedTime(0);
+    setVariantMode(false);
+  }, [selectedScene]);
+
+  useEffect(() => {
+    api
+      .projectShare(project.id)
+      .then((row) => setShare(row))
+      .catch(() => undefined);
+  }, [project.id, busy]);
+
+  useEffect(() => {
+    if (!studioOpen && busy !== "") return;
+    let alive = true;
+    api
+      .timings()
+      .then((rows) => {
+        if (alive) setTimings(rows);
+      })
+      .catch(() => undefined);
+    api
+      .checkpointInfo(project.id)
+      .then((row) => {
+        if (alive) setCheckpoint(row);
+      })
+      .catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [studioOpen, busy, project.id]);
+
+  useEffect(() => {
+    if (!studioOpen) return;
+    const proto = location.protocol === "https:" ? "wss" : "ws";
+    let socket: WebSocket;
+    try {
+      socket = new WebSocket(`${proto}://${location.host}/events`);
+    } catch {
+      return;
+    }
+    socket.onmessage = (event) => {
+      const raw = String(event.data);
+      const machineId = sandbox?.machineId;
+      if (machineId && !raw.includes(machineId)) return;
+      setEvents((rows) => [formatEvent(raw), ...rows].slice(0, 20));
+    };
+    return () => socket.close();
+  }, [studioOpen, sandbox?.machineId]);
+
+  useEffect(() => {
+    if (!playing || selectedTake?.videoUrl) {
+      window.clearInterval(simTimer.current);
+      return;
+    }
+    simTimer.current = window.setInterval(() => {
+      setSimulatedTime((time) => {
+        const next = time + 0.1;
+        const duration = Math.max(1, scene?.duration ?? 4);
+        setPlayProgress(Math.min(100, (next / duration) * 100));
+        if (next >= duration) {
+          setPlaying(false);
+          return duration;
+        }
+        return next;
+      });
+    }, 100);
+    return () => window.clearInterval(simTimer.current);
+  }, [playing, selectedTake?.videoUrl, scene?.duration]);
+
+  useEffect(() => {
+    if (!sequence) {
+      window.clearInterval(sequenceTimer.current);
+      return;
+    }
+    let index = 0;
+    let elapsed = 0;
+    if (scenes[0]) onSelectScene(scenes[0].id);
+    sequenceTimer.current = window.setInterval(() => {
+      const list = scenes;
+      const currentScene = list[index];
+      if (!currentScene) {
+        setSequence(false);
+        return;
+      }
+      elapsed += 0.1;
+      if (elapsed >= currentScene.duration) {
+        index += 1;
+        elapsed = 0;
+        if (index >= list.length) {
+          setSequence(false);
+          notify("Sequence finished");
+          return;
+        }
+        onSelectScene(list[index].id);
+      }
+    }, 100);
+    return () => window.clearInterval(sequenceTimer.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sequence]);
+
+  const selectedElementIds = (scene?.cast ?? []).filter((id) => elements.some((element) => element.id === id));
+
+  const togglePlay = () => {
+    if (selectedTake?.videoUrl && videoRef.current) {
+      if (videoRef.current.paused) {
+        void videoRef.current.play();
+        setPlaying(true);
+      } else {
+        videoRef.current.pause();
+        setPlaying(false);
+      }
+      return;
+    }
+    setPlaying((value) => !value);
+  };
+
+  const patchScene = (sceneId: string, body: Record<string, unknown>) =>
+    run(`patch-${sceneId}`, () => api.patchScene(sceneId, body));
+
+  const approve = async (target: Scene) => {
+    await patchScene(target.id, { promptStatus: "approved" });
+    notify(`Scene ${scenes.indexOf(target) + 1} prompt approved`);
+  };
+
+  const approveAll = async () => {
+    const drafts = scenes.filter((row) => row.promptStatus !== "approved");
+    if (drafts.length === 0) {
+      notify("All prompts approved");
+      return;
+    }
+    await run("approve-all", async () => {
+      for (const row of drafts) await api.patchScene(row.id, { promptStatus: "approved" });
+    });
+    notify("All prompts approved");
+  };
+
+  const newTake = async (target: Scene) => {
+    if (visual?.generating) return;
+    await run(`take-${target.id}`, async () => {
+      const rows = await api.addTake(target.id, 1);
+      const take = rows[0];
+      if (take) await api.generateTake(target.id, take.id);
+      return rows;
+    });
+    notify(`Scene ${scenes.indexOf(target) + 1} · new take ready`);
+  };
+
+  const tryVariants = async (target: Scene) => {
+    if (visual?.generating) return;
+    const ids = (await run(`variants-${target.id}`, async () => {
+      const rows = await api.addTake(target.id, 2);
+      const created: string[] = [];
+      for (const take of rows.slice(-2)) {
+        created.push(take.id);
+        await api.generateTake(target.id, take.id);
+      }
+      return created;
+    })) as string[] | undefined;
+    if (ids && ids.length > 0) {
+      setVariantIds(ids);
+      setVariantSceneId(target.id);
+      setVariantMode(true);
+      notify("Variants ready — pick the keeper");
+    }
+  };
+
+  const keepVariant = async (takeId: string, letter: string) => {
+    if (!scene) return;
+    await run(`select-${takeId}`, () => api.selectTake(scene.id, takeId));
+    setVariantMode(false);
+    setVariantIds([]);
+    notify(`Kept take ${letter} for scene ${sceneIndex + 1}`);
+  };
+
+  const reorder = async (sceneIds: string[]) => {
+    await run("reorder", async () => {
+      for (let index = 0; index < sceneIds.length; index += 1) {
+        await api.patchScene(sceneIds[index], { order: index });
+      }
+    });
+  };
+
+  const moveScene = async (sceneId: string, targetIndex: number) => {
+    const from = scenes.findIndex((row) => row.id === sceneId);
+    if (from < 0 || targetIndex < 0 || targetIndex >= scenes.length || from === targetIndex) return;
+    const order = scenes.map((row) => row.id);
+    const [moved] = order.splice(from, 1);
+    order.splice(targetIndex, 0, moved);
+    await reorder(order);
+  };
+
+  const addScene = async () => {
+    await run("scene", async () => {
+      let story = storyId;
+      if (!story) story = (await api.addStory(project.id, "Story 1")).id;
+      await api.addScene(project.id, {
+        storyId: story,
+        title: "New scene",
+        duration: 4,
+        ratio: project.aspectRatio,
+        prompt: "",
+      });
+    });
+    notify("Added a new scene");
+  };
+
+  const generateRef = async (element: Element) => {
+    await run(`ref-${element.id}`, () => api.generateRef(element.projectId, element.id));
+    notify(`Reference generated for ${element.name}`);
+  };
+
+  const addElement = async () => {
+    if (!elementName.trim()) return;
+    await run("element", () =>
+      api.addElement(project.id, {
+        type: elementType,
+        name: elementName.trim(),
+        look: elementLook.trim(),
+      }),
+    );
+    setElementName("");
+    setElementLook("");
+    setElementFormOpen(false);
+    notify("Element added");
+  };
+
+  const renderCut = async () => {
+    setDialog(null);
+    const result = (await run("render", () => api.render(project.id))) as
+      | { url: string; check?: string }
+      | undefined;
+    if (result?.url) {
+      setFinalCut({ url: result.url, check: result.check });
+      setDialog("final");
+      notify("Final cut rendered");
+    }
+  };
+
+  const studioAction = async (action: "checkpoint" | "restore" | "suspend" | "resume" | "boot" | "terminate") => {
+    if (action === "checkpoint") {
+      setDialog(null);
+      await run("checkpoint", async () => {
+        await api.checkpoint(project.id);
+        return api.sandbox(userId);
+      });
+      setCheckpoint(await api.checkpointInfo(project.id).catch(() => null));
+      notify("Checkpoint saved");
+      return;
+    }
+    if (action === "restore") {
+      setDialog(null);
+      await run("restore", () => api.restore(project.id));
+      notify("Checkpoint restored");
+      return;
+    }
+    if (action === "suspend") {
+      await run("sandbox-suspend", () => api.suspendSandbox(userId));
+      notify("Studio suspended");
+      return;
+    }
+    if (action === "resume") {
+      await run("sandbox-resume", () => api.resumeSandbox(userId));
+      notify("Studio resumed");
+      return;
+    }
+    if (action === "boot") {
+      await run("sandbox-boot", () => api.bootSandbox(userId));
+      notify("Studio booted");
+      return;
+    }
+    if (action === "terminate") {
+      setDialog(null);
+      await run("sandbox-terminate", async () => {
+        await api.terminateSandbox(userId);
+        return api.sandbox(userId).catch(() => null);
+      });
+      notify("Studio terminated — media disk kept");
+    }
+  };
+
+  const publishShare = async () => {
+    if (shareBusy) return;
+    setShareBusy(true);
+    setShareError("");
+    try {
+      const result = await api.publishShare(project.id, {
+        title: shareTitle.trim() || project.name,
+        description: shareDescription.trim(),
+        visibility: shareVisibility,
+      });
+      setShare(result);
+      notify(share ? "Share updated" : "Share published");
+    } catch (cause) {
+      setShareError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const unshare = async () => {
+    if (!share || shareBusy) return;
+    if (!window.confirm("Remove this share? Existing remixes stay in their owners' studios.")) return;
+    setShareBusy(true);
+    setShareError("");
+    try {
+      await api.unshare(share.id);
+      setShare(null);
+      notify("Share removed");
+      setDialog(null);
+    } catch (cause) {
+      setShareError(cause instanceof Error ? cause.message : String(cause));
+    } finally {
+      setShareBusy(false);
+    }
+  };
+
+  const copyShareLink = async () => {
+    if (!share) return;
+    try {
+      await navigator.clipboard.writeText(`${window.location.origin}${share.url}`);
+      notify("Share link copied");
+    } catch {
+      notify(`${window.location.origin}${share.url}`);
+    }
+  };
+
+  const send = (text?: string, overrideSceneId?: string | null) => {
+    const value = (text ?? chatText).trim();
+    if (!value || sending) return;
+    const sceneId = overrideSceneId === undefined ? (scope === "scene" ? selectedScene : null) : overrideSceneId;
+    onSendChat(value, sceneId);
+  };
+
+  const quickAction = (kind: "plan" | "prompts" | "earlier" | "take") => {
+    if (!scene && kind !== "plan") return;
+    if (kind === "plan") {
+      send("Plan the whole film as a 15-second micro-drama.", null);
+      return;
+    }
+    if (kind === "prompts") {
+      send(scope === "scene" ? `Write prompts for scene ${sceneIndex + 1}.` : "Write prompts for the whole film.");
+      return;
+    }
+    if (kind === "earlier") {
+      if (scope === "film") {
+        notify("Select a scene to move it earlier");
+        return;
+      }
+      if (sceneIndex <= 0) {
+        notify("This scene is already first");
+        return;
+      }
+      void moveScene(scene!.id, sceneIndex - 1);
+      return;
+    }
+    if (kind === "take") void newTake(scene!);
+  };
+
+  const variantsForScene =
+    variantSceneId === scene?.id
+      ? variantIds
+          .map((id) => sceneTakes.find((take) => take.id === id))
+          .filter((take): take is Take => Boolean(take))
+      : [];
+  const showVariants = variantMode && variantsForScene.length > 0;
+  const phase = sandbox?.phase ?? "terminated";
+  const phaseClass = phase === "running" ? "sv-st-ready" : phase === "terminated" ? "sv-st-failed" : "sv-st-generating";
+  const canBoot = !sandbox || phase === "terminated" || phase === "stopped";
+  const offline = phase === "terminated" || phase === "stopped";
+
+  const refCount = elements.reduce((sum, element) => sum + element.refs.length, 0);
+
+  return (
+    <div className="sv-app">
+      <header className="sv-topbar">
+        <Link to="/" className="sv-brand-link" aria-label="Back to projects">
+          <Logo size={28} />
+          <span className="sv-brand-name">SceneLab</span>
+        </Link>
+        <div className="sv-crumbs">
+          <Link to="/">Projects /</Link>
+          <strong>
+            {project.name}
+            {project.templateId ? ` · ${project.templateId}` : ""}
+          </strong>
+          {project.remixOf ? (
+            <span className="sv-chip sv-remix-chip" title={`Remixed from ${project.remixOf.title}`}>
+              Remix of @{project.remixOf.creator}
+            </span>
+          ) : null}
+        </div>
+        <div className="sv-topbar-right">
+          <span className="sv-credits mono" title="Remaining credits">
+            ${(user.creditCents / 100).toFixed(2)} credits
+          </span>
+          <button
+            type="button"
+            className="sv-status-pill"
+            onClick={() => setStudioOpen((open) => !open)}
+            aria-controls="sv-studio"
+          >
+            <span className={phase === "running" ? "sv-text-ready" : "sv-text-amber"}>
+              <span className="sv-dot" />
+            </span>
+            <span>Studio {phase}</span>
+            {phase === "running" && warmBoot ? (
+              <span className="sv-muted">
+                · warm start <span className="mono">{formatDuration(warmBoot.ms)}</span>
+              </span>
+            ) : null}
+          </button>
+          <button
+            type="button"
+            className="sv-btn"
+            onClick={() => {
+              setShareTitle(share?.title ?? project.name);
+              setShareDescription(share?.description ?? project.logline ?? "");
+              setShareVisibility(share?.visibility ?? "public");
+              setShareError("");
+              setDialog("share");
+            }}
+          >
+            <Share2 size={14} />
+            {share ? "Shared" : "Share"}
+          </button>
+          <button
+            type="button"
+            className={`sv-btn ${studioOpen ? "sv-btn-active" : ""}`}
+            onClick={() => setStudioOpen((open) => !open)}
+            aria-expanded={studioOpen}
+          >
+            Studio
+          </button>
+          <button type="button" className="sv-btn sv-btn-primary" onClick={() => setDialog("render")}>
+            <Download size={14} />
+            Render
+          </button>
+        </div>
+      </header>
+
+      <main className={`sv-workspace ${collapsed ? "sv-collapsed" : ""}`}>
+        <aside className={`sv-panel sv-elements ${collapsed ? "sv-elements-collapsed" : ""}`}>
+          {collapsed ? (
+            <div className="sv-elements-closed">
+              <button type="button" className="sv-iconbtn" onClick={() => setCollapsed(false)} aria-label="Expand elements">
+                <PanelLeftOpen size={16} />
+              </button>
+              <span className="sv-label sv-vertical">Elements</span>
+            </div>
+          ) : (
+            <div className="sv-elements-open">
+              <div className="sv-panel-head">
+                <h2>
+                  Elements <span className="sv-count mono">{elements.length}</span>
+                </h2>
+                <button type="button" className="sv-iconbtn" onClick={() => setCollapsed(true)} aria-label="Collapse elements">
+                  <PanelLeftClose size={16} />
+                </button>
+              </div>
+              <p className="sv-sub muted">References shared across scenes.</p>
+              <div className="sv-scroll sv-element-list">
+                {(["character", "location", "prop"] as const).map((type) => {
+                  const rows = elements.filter((element) => element.type === type);
+                  if (rows.length === 0) return null;
+                  const label = type === "character" ? "Characters" : type === "location" ? "Locations" : "Props";
+                  const Icon = type === "character" ? User : type === "location" ? MapPin : Package;
+                  return (
+                    <div key={type}>
+                      <div className="sv-label sv-group-label">{label}</div>
+                      {rows.map((element) => {
+                        const refGenerating = busy === `ref-${element.id}`;
+                        const usedIn = scenes.filter(
+                          (row) =>
+                            row.cast.includes(element.id) ||
+                            row.location === element.token ||
+                            row.location === element.name,
+                        );
+                        return (
+                          <div className="sv-element" key={element.id}>
+                            <ElementThumb element={element} icon={<Icon size={18} />} />
+                            <div className="sv-element-body">
+                              <div className="sv-element-name">{element.name}</div>
+                              <div className="sv-element-look muted">{element.look || "No look description yet."}</div>
+                              <div className="sv-element-meta">
+                                {usedIn.map((row) => (
+                                  <button
+                                    key={row.id}
+                                    type="button"
+                                    className={`sv-chip ${row.id === selectedScene ? "sv-chip-active" : ""}`}
+                                    onClick={() => onSelectScene(row.id)}
+                                    aria-label={`${element.name}: select scene ${scenes.indexOf(row) + 1}`}
+                                  >
+                                    S{scenes.indexOf(row) + 1}
+                                  </button>
+                                ))}
+                                <span className="sv-element-status">
+                                  {refGenerating ? (
+                                    <span className="sv-text-amber mono">generating…</span>
+                                  ) : element.refs.length > 0 ? (
+                                    <span className="sv-text-ready mono">ready</span>
+                                  ) : (
+                                    <span className="sv-muted mono">no ref</span>
+                                  )}
+                                  <button
+                                    type="button"
+                                    className="sv-ref-btn"
+                                    disabled={refGenerating}
+                                    onClick={() => void generateRef(element)}
+                                    title={`${element.refs.length ? "Regenerate" : "Generate"} reference · $0.01`}
+                                    aria-label={`Generate reference for ${element.name}`}
+                                  >
+                                    <RefreshCw size={11} className={refGenerating ? "sv-spin" : ""} />
+                                  </button>
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })}
+                {elements.length === 0 ? (
+                  <p className="sv-muted sv-empty-note">No elements yet. Ask the Director or add one below.</p>
+                ) : null}
+              </div>
+              {elementFormOpen ? (
+                <div className="sv-element-form">
+                  <div className="sv-element-form-row">
+                    <select value={elementType} onChange={(event) => setElementType(event.target.value as Element["type"])}>
+                      <option value="character">Character</option>
+                      <option value="location">Location</option>
+                      <option value="prop">Prop</option>
+                    </select>
+                    <input value={elementName} onChange={(event) => setElementName(event.target.value)} placeholder="Name" />
+                  </div>
+                  <input value={elementLook} onChange={(event) => setElementLook(event.target.value)} placeholder="Look description" />
+                  <div className="sv-element-form-actions">
+                    <button type="button" className="sv-btn" onClick={() => setElementFormOpen(false)}>
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      className="sv-btn sv-btn-primary"
+                      disabled={!elementName.trim() || busy === "element"}
+                      onClick={() => void addElement()}
+                    >
+                      {busy === "element" ? "Adding…" : "Add"}
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+              <div className="sv-elements-foot">
+                <button type="button" className="sv-link" onClick={() => setElementFormOpen((open) => !open)}>
+                  <Plus size={12} /> Add element
+                </button>
+                <span className="sv-label">Continuity · {refCount} references</span>
+              </div>
+            </div>
+          )}
+        </aside>
+
+        <section className="sv-panel sv-center" aria-label="Scene preview">
+          {scene ? (
+            <>
+              <div className="sv-center-head">
+                <div className="sv-center-title">
+                  <span className="sv-label">Scene {String(sceneIndex + 1).padStart(2, "0")}</span>
+                  <span className="sv-sep">/</span>
+                  <h1>{scene.title || `Scene ${sceneIndex + 1}`}</h1>
+                </div>
+                <div className="sv-segment">
+                  <button
+                    type="button"
+                    className={!variantMode ? "on" : ""}
+                    onClick={() => setVariantMode(false)}
+                  >
+                    Preview
+                  </button>
+                  <button
+                    type="button"
+                    className={variantMode ? "on" : ""}
+                    onClick={() => {
+                      if (showVariants) {
+                        setVariantMode(true);
+                      } else {
+                        void tryVariants(scene);
+                      }
+                    }}
+                    disabled={visual?.generating}
+                  >
+                    Variants
+                  </button>
+                </div>
+              </div>
+
+              <div className="sv-preview-area">
+                {showVariants ? (
+                  <div className="sv-variants">
+                    {variantsForScene.slice(0, 2).map((take, index) => {
+                      const letter = index === 0 ? "A" : "B";
+                      const taking = take.status === "running" || take.status === "pending";
+                      return (
+                        <motion.div
+                          key={take.id}
+                          className="sv-variant"
+                          initial={{ opacity: 0, y: 8 }}
+                          animate={{ opacity: 1, y: 0 }}
+                          transition={{ delay: index * 0.06 }}
+                        >
+                          <div className="sv-preview sv-preview-small">
+                            {take.videoUrl ? (
+                              <video muted playsInline loop autoPlay src={take.videoUrl} className="sv-preview-media" />
+                            ) : (
+                              <div className="sv-art" style={{ background: gradientFor(`${scene.id}-${letter}`) }} />
+                            )}
+                            <span className="sv-preview-badge mono">Take {letter}</span>
+                            {taking ? (
+                              <div className="sv-preview-busy mono">
+                                <Loader2 size={14} className="sv-spin" /> Generating…
+                              </div>
+                            ) : null}
+                          </div>
+                          <div className="sv-variant-foot">
+                            <div className="sv-variant-label">
+                              <strong>{index === 0 ? "Variant A" : "Variant B"}</strong>
+                              <span className="sv-muted mono">Take {letter} · {take.status}</span>
+                            </div>
+                            <button
+                              type="button"
+                              className="sv-btn sv-btn-primary"
+                              disabled={!take.videoPath || busy === `select-${take.id}`}
+                              onClick={() => void keepVariant(take.id, letter)}
+                            >
+                              Keep this one
+                            </button>
+                          </div>
+                        </motion.div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <AnimatePresence mode="wait">
+                    <motion.div
+                      key={`${scene.id}-${selectedTake?.id ?? "none"}`}
+                      className={`sv-preview ${playing ? "playing" : ""}`}
+                      style={{ aspectRatio: previewRatio, "--sv-ratio": previewRatio } as CSSProperties}
+                      initial={{ opacity: 0, scale: 0.985 }}
+                      animate={{ opacity: 1, scale: 1 }}
+                      exit={{ opacity: 0, scale: 0.985 }}
+                      transition={{ duration: 0.2 }}
+                    >
+                      {selectedTake?.videoUrl ? (
+                        <video
+                          ref={videoRef}
+                          className="sv-preview-media"
+                          src={selectedTake.videoUrl}
+                          playsInline
+                          onTimeUpdate={(event) => {
+                            const video = event.currentTarget;
+                            const duration = video.duration || scene.duration;
+                            setPlayProgress(Math.min(100, (video.currentTime / duration) * 100));
+                            setSimulatedTime(video.currentTime);
+                          }}
+                          onEnded={() => setPlaying(false)}
+                          onPause={() => setPlaying(false)}
+                          onPlay={() => setPlaying(true)}
+                        />
+                      ) : (
+                        <motion.div
+                          className="sv-art"
+                          style={{ background: gradientFor(scene.id) }}
+                          animate={{ scale: playing ? 1.06 : 1 }}
+                          transition={{ duration: playing ? scene.duration : 0.3, ease: "linear" }}
+                        >
+                          <span className="sv-art-title">{scene.title || "Scene"}</span>
+                          <span className="sv-art-sub mono">{meta.beat || "preview"}</span>
+                        </motion.div>
+                      )}
+                      <div className="sv-preview-shade" />
+                      <span className="sv-preview-badge mono">
+                        S{sceneIndex + 1}
+                        {selectedTake ? ` · Take ${sceneTakes.indexOf(selectedTake) + 1}` : " · Preview"}
+                      </span>
+                      {visual?.generating && busy !== `variants-${scene.id}` ? (
+                        <div className="sv-preview-busy mono">
+                          <Loader2 size={16} className="sv-spin" /> Generating take…
+                        </div>
+                      ) : (
+                        <button
+                          type="button"
+                          className="sv-play"
+                          onClick={togglePlay}
+                          aria-label={playing ? "Pause preview" : "Play preview"}
+                        >
+                          {playing ? <Pause size={20} /> : <Play size={20} />}
+                        </button>
+                      )}
+                      <div className="sv-preview-foot mono">
+                        <span>
+                          {formatSeconds(selectedTake?.videoUrl ? simulatedTime : simulatedTime)} /{" "}
+                          {formatSeconds(scene.duration)}
+                        </span>
+                        <span>{scene.ratio || project.aspectRatio}</span>
+                      </div>
+                      <div className="sv-progress">
+                        <span style={{ width: `${playProgress}%` }} />
+                      </div>
+                    </motion.div>
+                  </AnimatePresence>
+                )}
+              </div>
+
+              <div className="sv-details">
+                <div className="sv-details-copy">
+                  <div className="sv-details-title">
+                    <h2>{scene.title || "Untitled scene"}</h2>
+                    <span className="sv-muted mono">{scene.duration}s</span>
+                  </div>
+                  <div className="sv-meta-row">
+                    {meta.beat ? (
+                      <span>
+                        <span className="sv-muted">Beat</span> {meta.beat}
+                      </span>
+                    ) : null}
+                    {meta.shot ? (
+                      <span>
+                        <span className="sv-muted">Shot</span> {meta.shot}
+                      </span>
+                    ) : null}
+                    {!meta.beat && !meta.shot ? <span className="sv-muted small">No beat/shot notes yet.</span> : null}
+                  </div>
+                  {meta.dialogue ? <p className="sv-dialogue">{meta.dialogue}</p> : null}
+                  {selectedElementIds.length > 0 ? (
+                    <div className="sv-cast-row">
+                      {selectedElementIds.map((id) => {
+                        const element = elements.find((row) => row.id === id);
+                        return element ? (
+                          <span key={id} className="sv-chip">
+                            {element.token}
+                          </span>
+                        ) : null;
+                      })}
+                    </div>
+                  ) : null}
+                  {error ? <p className="sv-error">{error}</p> : null}
+                </div>
+                <div className="sv-prompt-card">
+                  <div className="sv-prompt-head">
+                    <label className="sv-label" htmlFor={`sv-prompt-${scene.id}`}>
+                      Scene prompt
+                    </label>
+                    <StatusPill status={scene.promptStatus === "approved" ? "approved" : "draft"} />
+                  </div>
+                  <div className="sv-prompt">
+                    <MentionTextarea
+                      value={scene.prompt}
+                      onChange={(prompt) =>
+                        void patchScene(scene.id, {
+                          prompt,
+                          ...(scene.promptStatus === "approved" ? { promptStatus: "draft" } : {}),
+                        })
+                      }
+                      elements={elements}
+                      projectId={project.id}
+                      placeholder="Describe the shot, action, camera and look… use @ to reference an element"
+                      rows={3}
+                      onInsert={(element, prompt) => {
+                        if (scene.cast.includes(element.id)) {
+                          void patchScene(scene.id, { prompt });
+                          return;
+                        }
+                        void patchScene(scene.id, { prompt, cast: [...scene.cast, element.id] });
+                      }}
+                    />
+                  </div>
+                  <div className="sv-prompt-actions">
+                    <button
+                      type="button"
+                      className={`sv-btn ${scene.promptStatus === "draft" ? "sv-btn-primary" : ""}`}
+                      disabled={scene.promptStatus === "approved" || busy === "patch-" + scene.id}
+                      onClick={() => void approve(scene)}
+                    >
+                      <Check size={13} />
+                      {scene.promptStatus === "approved" ? "Approved" : "Approve prompt"}
+                    </button>
+                    <button
+                      type="button"
+                      className="sv-btn"
+                      disabled={Boolean(visual?.generating) || scene.promptStatus !== "approved"}
+                      onClick={() => void newTake(scene)}
+                      title={scene.promptStatus !== "approved" ? "Approve the prompt before generating" : undefined}
+                    >
+                      <RotateCcw size={13} />
+                      New take
+                    </button>
+                    <button
+                      type="button"
+                      className="sv-btn"
+                      disabled={Boolean(visual?.generating) || scene.promptStatus !== "approved"}
+                      onClick={() => (showVariants ? setVariantMode(false) : void tryVariants(scene))}
+                      title={scene.promptStatus !== "approved" ? "Approve the prompt before generating" : undefined}
+                    >
+                      <GitFork size={13} />
+                      {showVariants ? "Close variants" : "Try 2 variants"}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="sv-center-empty">
+              <Sparkles size={22} />
+              <h2>No scenes yet</h2>
+              <p className="sv-muted">Describe your film in the chat and the Director will plan it here.</p>
+            </div>
+          )}
+        </section>
+
+        <section className="sv-panel sv-strip" aria-label="Scene sequence">
+          <div className="sv-strip-head">
+            <div className="sv-strip-title">
+              <h2>Scenes</h2>
+              <span className={`mono ${targetDuration && totalDuration > targetDuration ? "sv-text-amber" : "sv-muted"}`}>
+                {totalDuration}s{targetDuration ? ` / ${targetDuration}s` : ""}
+              </span>
+              <span className="sv-muted small">Drag to reorder</span>
+            </div>
+            <button
+              type="button"
+              className="sv-btn sv-btn-small"
+              onClick={() => setSequence((value) => !value)}
+              disabled={scenes.length === 0}
+            >
+              {sequence ? <Pause size={12} /> : <Play size={12} />}
+              {sequence ? "Stop sequence" : "Play sequence"}
+            </button>
+          </div>
+          <div className="sv-strip-track sv-scroll">
+            {scenes.map((row, index) => {
+              const rowTakes = takes[row.id] ?? [];
+              const info = sceneVisualState(row, rowTakes, busy);
+              const rowMeta = parseScene(row);
+              const changed = changedScenes.has(row.id);
+              return (
+                <motion.div
+                  key={row.id}
+                  layout
+                  draggable
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={row.id === selectedScene}
+                  aria-label={`Scene ${index + 1}: ${row.title}`}
+                  className={`sv-scene-card ${row.id === selectedScene ? "selected" : ""} ${
+                    dragging === row.id ? "dragging" : ""
+                  } ${dropTarget === row.id && dragging !== row.id ? "drop" : ""}`}
+                  onDragStart={(event) => {
+                    const drag = event as unknown as DragEvent<HTMLDivElement>;
+                    setDragging(row.id);
+                    drag.dataTransfer.effectAllowed = "move";
+                    drag.dataTransfer.setData("text/plain", row.id);
+                  }}
+                  onDragOver={(event) => {
+                    if (!dragging) return;
+                    event.preventDefault();
+                    setDropTarget(row.id);
+                  }}
+                  onDrop={(event) => {
+                    event.preventDefault();
+                    if (dragging && dragging !== row.id) {
+                      const targetIndex = scenes.findIndex((item) => item.id === row.id);
+                      void moveScene(dragging, targetIndex);
+                    }
+                    setDragging(null);
+                    setDropTarget(null);
+                  }}
+                  onDragEnd={() => {
+                    setDragging(null);
+                    setDropTarget(null);
+                  }}
+                  onClick={() => onSelectScene(row.id)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" || event.key === " ") {
+                      event.preventDefault();
+                      onSelectScene(row.id);
+                    }
+                    if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+                      event.preventDefault();
+                      void moveScene(row.id, index + (event.key === "ArrowLeft" ? -1 : 1));
+                    }
+                  }}
+                  animate={
+                    changed
+                      ? {
+                          backgroundColor: ["#191921", "#38266b", "#191921"],
+                          boxShadow: [
+                            "0 0 0 0 rgba(139,92,246,0)",
+                            "0 0 0 3px rgba(167,139,250,.9), 0 0 30px rgba(139,92,246,.65)",
+                            "0 0 0 0 rgba(139,92,246,0)",
+                          ],
+                        }
+                      : {}
+                  }
+                  transition={changed ? { duration: 0.9, repeat: 2 } : undefined}
+                >
+                  <div className="sv-scene-thumb" style={info.keeper?.videoUrl ? undefined : { background: gradientFor(row.id) }}>
+                    {info.keeper?.videoUrl ? (
+                      <video muted playsInline preload="metadata" src={info.keeper.videoUrl} />
+                    ) : (
+                      <span className="sv-scene-thumb-art" />
+                    )}
+                    <span className="sv-scene-num mono">S{index + 1}</span>
+                  </div>
+                  <div className="sv-scene-info">
+                    <div className="sv-scene-meta mono">
+                      <span className="sv-muted">{rowMeta.beat || "scene"}</span>
+                      <span className="sv-muted">{row.duration}s</span>
+                    </div>
+                    <div className="sv-scene-title">{row.title || `Scene ${index + 1}`}</div>
+                    <div className="sv-scene-pills">
+                      <StatusPill status={info.status} />
+                      <span className="sv-pill sv-st-draft" title="QA runs when the cut is checked">
+                        QA —
+                      </span>
+                    </div>
+                  </div>
+                </motion.div>
+              );
+            })}
+            <button type="button" className="sv-add-card" onClick={() => void addScene()} title="Add scene" aria-label="Add scene">
+              <span className="sv-add-plus">+</span>
+              Add
+            </button>
+          </div>
+        </section>
+
+        <aside className="sv-panel sv-chat" aria-label="Director chat">
+          <div className="sv-chat-head">
+            <div className="sv-chat-head-row">
+              <h2>
+                <span className="sv-avatar">
+                  <Sparkles size={12} />
+                </span>
+                Director
+              </h2>
+              <button
+                type="button"
+                className="sv-link"
+                onClick={() => {
+                  if (changedScenes.size === 0) {
+                    notify("No recent changes to replay");
+                    return;
+                  }
+                  const [first] = changedScenes;
+                  if (first) onSelectScene(first);
+                  notify(`Replayed last changes (${changedScenes.size} scene${changedScenes.size === 1 ? "" : "s"})`);
+                }}
+              >
+                Replay
+              </button>
+            </div>
+            <div className="sv-segment sv-segment-full">
+              <button
+                type="button"
+                className={scope === "scene" ? "on" : ""}
+                onClick={() => setScope("scene")}
+                aria-pressed={scope === "scene"}
+              >
+                {scene ? `Editing: Scene ${sceneIndex + 1}` : "Editing: Scene"}
+              </button>
+              <button
+                type="button"
+                className={scope === "film" ? "on" : ""}
+                onClick={() => setScope("film")}
+                aria-pressed={scope === "film"}
+              >
+                Whole film
+              </button>
+            </div>
+          </div>
+
+          <div className="sv-messages sv-scroll" ref={messagesRef} aria-live="polite">
+            {messages.length === 0 ? (
+              <div className="sv-msg-agent">
+                <div className="sv-agent-name">
+                  <span className="sv-avatar">
+                    <Sparkles size={12} />
+                  </span>
+                  SceneLab
+                </div>
+                <p className="sv-msg-p">
+                  Describe your film or a change, for example <em>“micro-drama 15s: Two sisters, a secret letter, a storm”</em>.
+                </p>
+              </div>
+            ) : null}
+            <AnimatePresence initial={false}>
+              {messages.map((message, index) =>
+                message.role === "user" ? (
+                  <motion.div
+                    key={`u-${index}`}
+                    className="sv-msg-user"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                  >
+                    {message.text}
+                  </motion.div>
+                ) : (
+                  <motion.div
+                    key={`a-${index}`}
+                    className="sv-msg-agent"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                  >
+                    <div className="sv-agent-name">
+                      <span className="sv-avatar">
+                        <Sparkles size={12} />
+                      </span>
+                      SceneLab
+                    </div>
+                    {message.text ? (
+                      <MessageBody text={message.text} />
+                    ) : sending ? (
+                      <div className="sv-working mono">
+                        <Loader2 size={12} className="sv-spin" /> working…
+                        <span className="sv-muted"> · {scope === "scene" && scene ? `Scene ${sceneIndex + 1}` : "Whole film"}</span>
+                      </div>
+                    ) : null}
+                  </motion.div>
+                ),
+              )}
+            </AnimatePresence>
+          </div>
+
+          <div className="sv-chat-foot">
+            <div className="sv-quick-row">
+              <button type="button" className="sv-quick" onClick={() => quickAction("plan")}>
+                Plan film
+              </button>
+              <button type="button" className="sv-quick" onClick={() => quickAction("prompts")}>
+                Write prompts
+              </button>
+              <button type="button" className="sv-quick" onClick={() => quickAction("earlier")}>
+                Move earlier
+              </button>
+              <button type="button" className="sv-quick" onClick={() => quickAction("take")}>
+                New take
+              </button>
+              <button
+                type="button"
+                className="sv-quick"
+                onClick={() => {
+                  setScope("film");
+                  onChatTextChange("Edit the plan: ");
+                  chatInputRef.current?.focus();
+                }}
+              >
+                Edit plan
+              </button>
+              <button
+                type="button"
+                className="sv-quick"
+                onClick={() => void approveAll()}
+                disabled={scenes.length === 0 || scenes.every((row) => row.promptStatus === "approved")}
+              >
+                Approve all
+              </button>
+            </div>
+            {listening ? (
+              <div className="sv-voice-state" role="status">
+                <span className="sv-dot" /> Listening… click the mic again to finish
+              </div>
+            ) : null}
+            <form
+              className="sv-chat-form"
+              onSubmit={(event) => {
+                event.preventDefault();
+                send();
+              }}
+            >
+              <textarea
+                ref={chatInputRef}
+                value={chatText}
+                onChange={(event) => onChatTextChange(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter" && !event.shiftKey) {
+                    event.preventDefault();
+                    send();
+                  }
+                }}
+                placeholder="Describe a change or direct the next shot…"
+                aria-label="Message the director"
+              />
+              <div className="sv-chat-form-foot">
+                <span className="sv-context-label mono">
+                  Context: {scope === "scene" && scene ? `Scene ${sceneIndex + 1}` : "Whole film"}
+                </span>
+                <div className="sv-chat-buttons">
+                  <button
+                    type="button"
+                    className={`sv-iconbtn ${listening ? "sv-recording" : ""}`}
+                    onClick={() => (listening ? onStopMic() : onStartMic())}
+                    aria-label={listening ? "Stop voice input" : "Start voice input"}
+                    aria-pressed={listening}
+                  >
+                    <Mic size={15} />
+                  </button>
+                  <button
+                    type="submit"
+                    className="sv-iconbtn sv-send-btn"
+                    aria-label="Send message"
+                    disabled={sending || !chatText.trim()}
+                  >
+                    {sending ? <Loader2 size={15} className="sv-spin" /> : <ArrowUp size={15} />}
+                  </button>
+                </div>
+              </div>
+            </form>
+          </div>
+        </aside>
+      </main>
+
+      <AnimatePresence>
+        {studioOpen ? (
+          <motion.aside
+            id="sv-studio"
+            className="sv-studio-panel"
+            aria-label="Virtax studio"
+            initial={{ opacity: 0, y: 16, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 12, scale: 0.98 }}
+            transition={{ duration: 0.18 }}
+          >
+            <div className="sv-studio-head">
+              <div>
+                <h2>Your private studio</h2>
+                <p className="sv-muted small">Virtax microVM</p>
+              </div>
+              <button type="button" className="sv-iconbtn" onClick={() => setStudioOpen(false)} aria-label="Close studio">
+                <X size={16} />
+              </button>
+            </div>
+            <div className="sv-studio-body">
+              <div className="sv-studio-grid">
+                <div>
+                  <div className="sv-label">Machine ID</div>
+                  <div className="mono sv-studio-value">{sandbox?.machineId ?? "—"}</div>
+                </div>
+                <div>
+                  <div className="sv-label">Phase</div>
+                  <span className={`sv-pill ${phaseClass}`}>
+                    <span className="sv-dot" />
+                    {phase}
+                  </span>
+                </div>
+              </div>
+              <div className="sv-studio-actions">
+                <button
+                  type="button"
+                  className="sv-btn sv-btn-compact"
+                  disabled={!sandbox || offline || busy === "checkpoint"}
+                  onClick={() => void studioAction("checkpoint")}
+                >
+                  {busy === "checkpoint" ? "Saving…" : "Checkpoint"}
+                </button>
+                <button
+                  type="button"
+                  className="sv-btn sv-btn-compact"
+                  disabled={!sandbox || !checkpoint || offline || busy === "restore"}
+                  onClick={() => setDialog("restore")}
+                >
+                  {busy === "restore" ? "Restoring…" : "Restore"}
+                </button>
+                <button
+                  type="button"
+                  className="sv-btn sv-btn-compact"
+                  disabled={!sandbox || offline || busy === "sandbox-suspend" || busy === "sandbox-resume"}
+                  onClick={() => void studioAction(phase === "hibernated" ? "resume" : "suspend")}
+                >
+                  {phase === "hibernated" ? "Resume" : "Suspend"}
+                </button>
+                <button
+                  type="button"
+                  className="sv-btn sv-btn-compact sv-btn-danger"
+                  disabled={!sandbox || offline || busy === "sandbox-terminate"}
+                  onClick={() => setDialog("terminate")}
+                >
+                  {busy === "sandbox-terminate" ? "Terminating…" : "Terminate"}
+                </button>
+              </div>
+              {canBoot ? (
+                <button
+                  type="button"
+                  className="sv-btn sv-btn-primary"
+                  disabled={busy === "sandbox-boot"}
+                  onClick={() => void studioAction("boot")}
+                >
+                  {busy === "sandbox-boot" ? "Booting…" : phase === "stopped" ? "Restart studio" : "Boot studio"}
+                </button>
+              ) : null}
+              <div className="sv-muted small">
+                {checkpoint
+                  ? `Checkpoint · ${new Date(checkpoint.createdAt).toLocaleString()}`
+                  : "No checkpoint yet"}
+              </div>
+              <div>
+                <div className="sv-studio-label-row">
+                  <span className="sv-label">Timings</span>
+                  <span className="sv-label">latest runs</span>
+                </div>
+                <div className="sv-timings">
+                  {[
+                    { key: "boot", label: "Boot (warm)", value: warmBoot },
+                    { key: "skill", label: "Skill load", value: latestTiming("skill") },
+                    { key: "plan", label: "Plan", value: latestTiming("plan") },
+                  ].map((item) => (
+                    <div className="sv-timing-card" key={item.key}>
+                      <div className="sv-muted small">{item.label}</div>
+                      <div className="mono sv-timing-value">{item.value ? formatDuration(item.value.ms) : "—"}</div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+              <div>
+                <div className="sv-studio-label-row">
+                  <span className="sv-label">Live events</span>
+                  <span className="sv-label">{sandbox?.machineId ? "your studio" : "no studio"}</span>
+                </div>
+                <div className="sv-events sv-scroll">
+                  {events.length === 0 ? (
+                    <p className="sv-muted small sv-events-empty">Waiting for events…</p>
+                  ) : (
+                    events.map((event, index) => (
+                      <div className="sv-event mono" key={index}>
+                        <span className="sv-muted">{event.time}</span>
+                        <span>{event.kind}</span>
+                        <span className="sv-muted sv-event-detail">{event.detail}</span>
+                      </div>
+                    ))
+                  )}
+                </div>
+              </div>
+              <p className="sv-muted small">Media stays on your persistent disk when the studio is terminated.</p>
+            </div>
+          </motion.aside>
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {dialog === "render" ? (
+          <Modal
+            title="Render final cut"
+            onClose={() => setDialog(null)}
+            description={
+              <>
+                Render {scenes.length} scene{scenes.length === 1 ? "" : "s"} in their current order ({totalDuration}s).
+                {scenes.some((row) => !sceneVisualState(row, takes[row.id] ?? [], busy).keeper) ? (
+                  <p className="sv-text-amber sv-modal-note">
+                    {scenes.filter((row) => !sceneVisualState(row, takes[row.id] ?? [], busy).keeper).length} scene(s) have
+                    no keeper take yet.
+                  </p>
+                ) : null}
+              </>
+            }
+          >
+            <div className="sv-modal-actions">
+              <button type="button" className="sv-btn" onClick={() => setDialog(null)}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                className="sv-btn sv-btn-primary"
+                disabled={busy === "render" || scenes.length === 0}
+                onClick={() => void renderCut()}
+              >
+                {busy === "render" ? "Rendering…" : "Render cut"}
+              </button>
+            </div>
+          </Modal>
+        ) : null}
+        {dialog === "restore" ? (
+          <Modal
+            title="Restore checkpoint?"
+            onClose={() => setDialog(null)}
+            description="This forks the studio back to the latest checkpoint and restores the project's scenes and prompts. Your media disk is restored to that point."
+          >
+            <div className="sv-modal-actions">
+              <button type="button" className="sv-btn" onClick={() => setDialog(null)}>
+                Cancel
+              </button>
+              <button type="button" className="sv-btn sv-btn-primary" onClick={() => void studioAction("restore")}>
+                Restore
+              </button>
+            </div>
+          </Modal>
+        ) : null}
+        {dialog === "terminate" ? (
+          <Modal
+            title="Terminate studio?"
+            onClose={() => setDialog(null)}
+            description="This stops the private studio. Your media disk is kept for the next boot."
+          >
+            <div className="sv-modal-actions">
+              <button type="button" className="sv-btn" onClick={() => setDialog(null)}>
+                Cancel
+              </button>
+              <button type="button" className="sv-btn sv-btn-danger" onClick={() => void studioAction("terminate")}>
+                Terminate
+              </button>
+            </div>
+          </Modal>
+        ) : null}
+        {dialog === "share" ? (
+          <Modal
+            title={share ? "Share project" : "Publish to community"}
+            onClose={() => setDialog(null)}
+            description={
+              share
+                ? "Update the snapshot or copy the link. Remixing copies the plan, elements, references and keeper takes into another studio."
+                : "Publishing copies the current plan, elements, references and keeper takes into a project-scoped media snapshot. No keys or chats are included."
+            }
+          >
+            <div className="sv-share-form">
+              <label>
+                <span className="sv-label">Title</span>
+                <input value={shareTitle} onChange={(event) => setShareTitle(event.target.value)} maxLength={120} />
+              </label>
+              <label>
+                <span className="sv-label">Description</span>
+                <textarea
+                  value={shareDescription}
+                  onChange={(event) => setShareDescription(event.target.value)}
+                  rows={3}
+                  maxLength={400}
+                  placeholder="What is this project about?"
+                />
+              </label>
+              <label>
+                <span className="sv-label">Visibility</span>
+                <select
+                  value={shareVisibility}
+                  onChange={(event) => setShareVisibility(event.target.value as "public" | "unlisted")}
+                >
+                  <option value="public">Public — shown in the community gallery</option>
+                  <option value="unlisted">Unlisted — anyone with the link can remix</option>
+                </select>
+              </label>
+              {share ? (
+                <div className="sv-share-link">
+                  <input readOnly value={`${window.location.origin}${share.url}`} onFocus={(event) => event.currentTarget.select()} />
+                  <button type="button" className="sv-btn" onClick={() => void copyShareLink()}>
+                    <Copy size={13} /> Copy
+                  </button>
+                </div>
+              ) : null}
+              {share ? (
+                <p className="sv-muted small">
+                  {share.forkCount} remix{share.forkCount === 1 ? "" : "es"} · snapshot v{share.snapshotVersion} · embedded in
+                  community gallery
+                </p>
+              ) : null}
+              {shareError ? <p className="sv-error">{shareError}</p> : null}
+              <div className="sv-modal-actions">
+                {share ? (
+                  <button type="button" className="sv-btn sv-btn-danger" disabled={shareBusy} onClick={() => void unshare()}>
+                    Unshare
+                  </button>
+                ) : null}
+                <span className="sv-spacer" />
+                <button type="button" className="sv-btn" onClick={() => setDialog(null)}>
+                  Close
+                </button>
+                <button
+                  type="button"
+                  className="sv-btn sv-btn-primary"
+                  disabled={shareBusy || !shareTitle.trim()}
+                  onClick={() => void publishShare()}
+                >
+                  {shareBusy ? "Publishing…" : share ? "Update share" : "Publish share"}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        ) : null}
+        {dialog === "final" && finalCut ? (
+          <Modal title="Final cut" onClose={() => setDialog(null)}>
+            <video className="sv-final-video" src={finalCut.url} controls playsInline />
+            {finalCut.check ? <pre className="sv-final-check mono">{finalCut.check}</pre> : null}
+            <div className="sv-modal-actions">
+              <a className="sv-btn" href={finalCut.url} download>
+                <Download size={13} /> Download
+              </a>
+              <button type="button" className="sv-btn sv-btn-primary" onClick={() => setDialog(null)}>
+                Close
+              </button>
+            </div>
+          </Modal>
+        ) : null}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {toast ? (
+          <motion.div
+            className="sv-toast"
+            role="status"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -6 }}
+          >
+            {toast}
+          </motion.div>
+        ) : null}
+      </AnimatePresence>
+    </div>
+  );
+}
