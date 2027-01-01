@@ -53,8 +53,10 @@ export default function Hero({
   useEffect(() => {
     if (!menuOpen) return;
     const close = (event: Event) => {
-      const target = event.target as HTMLElement | null;
-      if (target?.closest(".nav-burger, .nav-mobile")) return;
+      const inside = event
+        .composedPath()
+        .some((node) => node instanceof Element && node.matches(".nav-burger, .nav-mobile"));
+      if (inside) return;
       setMenuOpen(false);
     };
     const onKey = (event: KeyboardEvent) => {
@@ -130,10 +132,10 @@ export default function Hero({
             How it works
           </a>
           <a className="navlink" href="#templates">
-            Templates
+            Cinematic Templates
           </a>
           <a className="navlink" href="#models">
-            Models
+            Supported Models
           </a>
           <a className="navlink" href="#community">
             Community
@@ -150,7 +152,6 @@ export default function Hero({
             </button>
             {moreOpen ? (
               <div className="more-menu" onMouseDown={(event) => event.preventDefault()}>
-                <a href="#credits">Credits</a>
                 <a href="#faq">FAQ</a>
                 <a href="https://github.com/pisuthd/scenelab" target="_blank" rel="noreferrer">
                   GitHub
@@ -176,16 +177,13 @@ export default function Hero({
               How it works
             </a>
             <a className="navlink" href="#templates" onClick={closeMenu}>
-              Templates
+              Cinematic Templates
             </a>
             <a className="navlink" href="#models" onClick={closeMenu}>
-              Models
+              Supported Models
             </a>
             <a className="navlink" href="#community" onClick={closeMenu}>
               Community
-            </a>
-            <a className="navlink" href="#credits" onClick={closeMenu}>
-              Credits
             </a>
             <a className="navlink" href="#faq" onClick={closeMenu}>
               FAQ

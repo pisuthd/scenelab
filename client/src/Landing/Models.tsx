@@ -5,7 +5,7 @@ export default function Models() {
   return (
     <section id="models" className="landing-section">
       <SectionHeading
-        label="05 / Models"
+        label="05 / Supported Models"
         title="The right model for each job."
         lede="The agent picks the best model for each scene, or you choose."
       />

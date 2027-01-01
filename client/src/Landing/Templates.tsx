@@ -3,7 +3,7 @@ import { TEMPLATE_CARDS } from "./data";
 export default function Templates({ onStart }: { onStart: () => void }) {
   return (
     <section id="templates" className="landing-section">
-      <p className="section-label mono">03 / Templates</p>
+      <p className="section-label mono">03 / Cinematic Templates</p>
       <div className="section-head-row">
         <h2 className="section-title">Start from a skill, not a blank page.</h2>
         <a
