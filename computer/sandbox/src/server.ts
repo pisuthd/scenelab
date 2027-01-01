@@ -199,7 +199,7 @@ function streamRun(res: ServerResponse, run: Run): void {
 
   const unsubscribe = subscribe(run, (event) => {
     res.write(`data: ${JSON.stringify(event)}\n\n`);
-    if (event.kind !== "chunk") {
+    if (event.kind === "done" || event.kind === "error") {
       cleanup();
     }
   });
@@ -237,7 +237,7 @@ function openRunSocket(socket: WebSocket, runId: string): void {
   const unsubscribe = subscribe(run, (event: RunEvent) => {
     send({ ...event, cursor });
     cursor += 1;
-    if (event.kind !== "chunk") cleanup();
+    if (event.kind === "done" || event.kind === "error") cleanup();
   });
   const heartbeat = setInterval(() => send({ type: "ping" }), 15_000);
   const cleanup = (): void => {

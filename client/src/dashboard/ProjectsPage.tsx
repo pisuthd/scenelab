@@ -167,29 +167,34 @@ function projectNameFromBrief(brief: string): string {
 }
 
 function streamPlan(projectId: string, runId: string, onChunk?: (text: string) => void): Promise<void> {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     const source = new EventSource(
       `/api/projects/${encodeURIComponent(projectId)}/stream/${encodeURIComponent(runId)}`,
     );
     let settled = false;
-    const finish = () => {
+    const finish = (error?: Error) => {
       if (settled) return;
       settled = true;
       source.close();
       window.clearTimeout(timer);
-      resolve();
+      if (error) reject(error);
+      else resolve();
     };
-    const timer = window.setTimeout(finish, 180000);
+    const timer = window.setTimeout(
+      () => finish(new Error("Planning timed out. The project may still be processing; reopen it in a moment.")),
+      180000,
+    );
     source.onmessage = (event) => {
       try {
-        const payload = JSON.parse(event.data) as { kind: string; text?: string };
+        const payload = JSON.parse(event.data) as { kind: string; text?: string; error?: string };
         if (payload.kind === "chunk" && payload.text) onChunk?.(payload.text);
-        if (payload.kind === "done" || payload.kind === "error") finish();
+        if (payload.kind === "done") finish();
+        if (payload.kind === "error") finish(new Error(payload.error || "Planning failed. The project was saved."));
       } catch {
         // Ignore malformed frames and keep listening.
       }
     };
-    source.onerror = finish;
+    source.onerror = () => finish(new Error("Planning stream closed before finishing. The project was saved."));
   });
 }
 
