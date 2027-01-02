@@ -84,17 +84,6 @@ flowchart LR
 - **Runtime:** a small Node.js HTTP service with the model loop, tool execution, streaming and media handling. The VM has 1 vCPU, 512 MiB RAM and no provider keys baked into the image.
 - **Security:** every VM has its own network and bearer token. Shell tools scrub provider key environment variables, and the app host never exposes the sandbox directly to the browser.
 
-**Codebase map — `computer/sandbox/src/`**
-
-- `server.ts` — HTTP, SSE and WebSocket endpoints (`/configure`, `/ready`, `/task`, `/stream`, `/runs`, `/studio/*`, `/files`)
-- `agent.ts` — model loop, tool dispatch, streamed status and results
-- `tools.ts` — tool definitions and execution
-- `studio.ts` — project snapshot, skill index, pending studio operations
-- `media.ts` — reference images, takes, renders and checks
-- `voice.ts` — ElevenLabs TTS and Meta ASR wrappers
-- `store.ts` / `runs.ts` — conversation history and run events
-- `Dockerfile` — Node 22 + FFmpeg 7 + `ffmpeg-skill`
-
 **Tools the agent can use**
 
 - **Files and shell:** `shell`, `read_file`, `write_file`, `read_skill`
