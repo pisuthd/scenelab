@@ -192,6 +192,19 @@ function Modal({
   );
 }
 
+async function waitForTake(sceneId: string, takeId: string, timeoutMs = 600_000): Promise<Take> {
+  const started = Date.now();
+  for (;;) {
+    const rows = await api.takes(sceneId);
+    const take = rows.find((row) => row.id === takeId);
+    if (!take) throw new Error("Take disappeared while generating");
+    if (take.status === "completed") return take;
+    if (take.status === "failed") throw new Error(take.error || `Take ${take.takeNo} failed`);
+    if (Date.now() - started > timeoutMs) throw new Error("Take generation timed out; reopen the project to check again");
+    await new Promise((resolve) => window.setTimeout(resolve, 2500));
+  }
+}
+
 function formatEvent(raw: string): { time: string; kind: string; detail: string } {
   const time = new Date().toLocaleTimeString("en-GB", { hour12: false });
   try {
@@ -451,7 +464,10 @@ export default function StudioWorkspace({
       notify("Approve the prompt before generating a take");
       return false;
     }
-    const result = await run(`take-${target.id}`, () => api.generateNewTake(target.id, takeModel));
+    const result = await run(`take-${target.id}`, async () => {
+      const take = await api.generateNewTake(target.id, takeModel);
+      return waitForTake(target.id, take.id);
+    });
     if (result) {
       notify(`Scene ${scenes.indexOf(target) + 1} · new take ready`);
       return true;
@@ -461,7 +477,10 @@ export default function StudioWorkspace({
 
   const retryTake = async (take: Take) => {
     if (!scene) return;
-    const result = await run(`take-${scene.id}`, () => api.generateTake(scene.id, take.id, DEFAULT_VIDEO_MODEL));
+    const result = await run(`take-${scene.id}`, async () => {
+      const retry = await api.generateTake(scene.id, take.id, DEFAULT_VIDEO_MODEL);
+      return waitForTake(scene.id, retry.id);
+    });
     if (result) notify(`Take ${take.takeNo} ready`);
   };
 

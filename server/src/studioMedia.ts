@@ -588,7 +588,12 @@ studioMediaRouter.post(
     const project = ownedProject(req, scene.projectId);
     if (scene.promptStatus !== "approved") throw new HttpError(409, "approve the prompt before generating");
     const take = store.addTake(scene.id);
-    return runTakeGeneration(take, scene, project, model);
+    // Generation can outlast CloudFront's origin timeout, so return immediately
+    // and let the client poll the take status.
+    void runTakeGeneration(take, scene, project, model).catch((error) =>
+      console.warn(`take ${take.id} failed: ${error instanceof Error ? error.message : String(error)}`),
+    );
+    return take;
   }),
 );
 
@@ -600,7 +605,11 @@ studioMediaRouter.post(
     const scene = ownedScene(req, req.params.sceneId);
     if (scene.id !== take.sceneId) throw new HttpError(404, "no scene");
     const project = ownedProject(req, scene.projectId);
-    return runTakeGeneration(take, scene, project, model);
+    store.patchTake(take.id, { status: "pending", error: "" });
+    void runTakeGeneration(take, scene, project, model).catch((error) =>
+      console.warn(`take ${take.id} failed: ${error instanceof Error ? error.message : String(error)}`),
+    );
+    return store.getTake(take.id) ?? take;
   }),
 );
 
