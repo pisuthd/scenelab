@@ -108,5 +108,20 @@ export class OneServerStack extends cdk.Stack {
     new cdk.CfnOutput(this, 'InstanceId', { value: host.ref });
     new cdk.CfnOutput(this, 'KeyPairName', { value: keyName ?? '' });
     new cdk.CfnOutput(this, 'InstanceType', { value: instanceType });
+    new cdk.CfnOutput(this, 'VpcId', {
+      value: vpc.vpcId,
+      exportName: `${name}-vpc-id`,
+      description: 'VPC shared with the app host',
+    });
+    new cdk.CfnOutput(this, 'PublicSubnetId', {
+      value: subnet.subnetId,
+      exportName: `${name}-public-subnet-id`,
+      description: 'Public subnet shared with the app host',
+    });
+    new cdk.CfnOutput(this, 'SecurityGroupId', {
+      value: securityGroup.securityGroupId,
+      exportName: `${name}-security-group-id`,
+      description: 'Virtax host security group',
+    });
   }
 }

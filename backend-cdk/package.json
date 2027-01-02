@@ -14,7 +14,10 @@
     "destroy": "cdk destroy",
     "one:synth": "cdk synth ScenelabOneServer",
     "one:deploy": "cdk deploy ScenelabOneServer --outputs-file one-server-outputs.json --require-approval never",
-    "one:destroy": "cdk destroy ScenelabOneServer --force"
+    "one:destroy": "cdk destroy ScenelabOneServer --force",
+    "app:synth": "cdk synth ScenelabApp",
+    "app:deploy": "cdk deploy ScenelabApp --outputs-file app-outputs.json --require-approval never",
+    "app:destroy": "cdk destroy ScenelabApp --force"
   },
   "devDependencies": {
     "@types/node": "^22",

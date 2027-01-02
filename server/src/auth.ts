@@ -5,6 +5,7 @@ import { openDatabase, databaseFile } from "./db.js";
 const db = openDatabase(databaseFile());
 
 const SESSION_DAYS = 30;
+const COOKIE_SECURE = process.env.NODE_ENV === "production" ? "; Secure" : "";
 export const SESSION_COOKIE = "scenelab_session";
 
 interface UserRow {
@@ -138,7 +139,10 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function startSession(res: Response, user: UserRow): void {
   const token = createSession(user.id);
-  res.setHeader("set-cookie", `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}`);
+  res.setHeader(
+    "set-cookie",
+    `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${SESSION_DAYS * 86400}${COOKIE_SECURE}`,
+  );
 }
 
 export const authRouter = Router();
@@ -171,7 +175,7 @@ authRouter.post("/sign-in", (req: Request, res: Response) => {
 authRouter.post("/logout", (req: Request, res: Response) => {
   const token = sessionToken(req);
   if (token) db.prepare("DELETE FROM sessions WHERE token = ?").run(token);
-  res.setHeader("set-cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`);
+  res.setHeader("set-cookie", `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0${COOKIE_SECURE}`);
   return res.json({ ok: true });
 });
 

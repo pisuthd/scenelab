@@ -2,7 +2,7 @@
 
 > Chat (or talk) with an AI director to make micro-dramas, product ads and music videos. Each creator's studio is a private Virtax microVM that boots from a copy-on-write golden disk, hot-plugs template skills in under a second, hibernates when idle, and can be snapshotted and forked so anyone can remix a whole project.
 
-**[▶ 3-min demo video](TODO_VIDEO_URL)** · **[Live demo](TODO_LIVE_URL)** · Built for the [Virtax Hackathon](https://virtax.dev/hackathon/)
+**[▶ 3-min demo video](TODO_VIDEO_URL)** · **[Live demo](https://d9gll7hulaoqe.cloudfront.net/)** · Built for the [Virtax Hackathon](https://virtax.dev/hackathon/)
 
 ![SceneLab studio](TODO_SCREENSHOT_PATH)
 
@@ -31,7 +31,7 @@ Each user's studio is a Virtax `oci` machine. Everything the product does maps t
 | Agent tools in the VM | `machine.exec` + a shell inside the guest | The agent runs `ffmpeg-skill` (static FFmpeg 7) inside the sandbox. Untrusted media never touches the control server. |
 | Idle cost ≈ 0 | `hibernate` / `wake` | An idle sweep hibernates studios, and the next request wakes them with memory intact. |
 | Checkpoint / restore | `point` + `fork` | Snapshot a running studio and restore it. The fork is created first, and the old VM is removed only after the new one is up. |
-| Share & remix | `point` + `fork` + disk copy | Shared projects are scrubbed (keys and session removed), captured as a point, and forked into the remixer's own studio with their own secrets. <!-- TODO: confirm implemented --> |
+| Share & remix | `point` + `fork` + disk copy | Shared projects are scrubbed (keys and session removed), captured as a point, and forked into the remixer's own studio with their own secrets.  |
 | Provider keys | **Secret store** references | Keys are write-only and injected when the VM starts. The control server and browser never hold them. |
 | Live cluster view | `Cluster/Events` stream | The server proxies Virtax events to the client over WebSocket. |
 
@@ -87,6 +87,14 @@ flowchart LR
 - TODO: share → fork → remix ready (GIF/link)
 - TODO: terminate → boot, same media disk reattached (GIF/link)
 - TODO: failure test, e.g. a restore whose fork fails keeps the original studio running
+
+---
+
+## Live demo
+
+Try SceneLab at **https://d9gll7hulaoqe.cloudfront.net/**.
+
+The React client is served through CloudFront; the Node API and Nginx run on a small app host behind it.
 
 ---
 

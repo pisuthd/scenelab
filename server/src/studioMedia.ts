@@ -462,7 +462,11 @@ studioMediaRouter.get("/projects/:id/stream/:runId", async (req, res) => {
       res.writeHead(upstream.status);
       return res.end();
     }
-    res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-cache" });
+    res.writeHead(200, {
+      "content-type": "text/event-stream",
+      "cache-control": "no-cache, no-transform",
+      "x-accel-buffering": "no",
+    });
     const reader = upstream.body.getReader();
     const started = Date.now();
     let firstTokenMs: number | null = null;

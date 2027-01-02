@@ -17,6 +17,7 @@ backend-cdk/**/*.d.ts
 *.db-wal
 *.db-shm
 one-server-outputs.json
+app-outputs.json
 
 # CDK generated context (account-specific)
 backend-cdk/cdk.context.json

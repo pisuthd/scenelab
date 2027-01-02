@@ -1,0 +1,20 @@
+[Unit]
+Description=SceneLab API server
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/scenelab/server
+EnvironmentFile=/etc/scenelab.env
+ExecStart=/usr/bin/npm run start
+Restart=always
+RestartSec=3
+KillSignal=SIGINT
+TimeoutStopSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

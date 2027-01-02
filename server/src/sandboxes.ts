@@ -460,19 +460,31 @@ function ingressHost(): string | undefined {
 }
 
 async function configure(endpoint: string, userId: string, token?: string): Promise<void> {
-  const response = await fetch(`${endpoint}/configure`, {
-    method: "POST",
-    headers: { "content-type": "application/json", ...agentHeaders(userId), ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({
-      userId,
-      name: `agent-${userId}`,
-      apiUrl: process.env.PROVIDER_BASE_URL,
-      model: process.env.PROVIDER_MODEL,
-      agentToken: token ?? loadRows()[userId]?.token,
-    }),
-  });
-  if (!response.ok) {
-    throw new Error(`configure ${endpoint} failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
+  const deadline = Date.now() + 60_000;
+  let lastError: unknown;
+  for (;;) {
+    try {
+      const response = await fetch(`${endpoint}/configure`, {
+        method: "POST",
+        headers: { "content-type": "application/json", ...agentHeaders(userId), ...(token ? { authorization: `Bearer ${token}` } : {}) },
+        body: JSON.stringify({
+          userId,
+          name: `agent-${userId}`,
+          apiUrl: process.env.PROVIDER_BASE_URL,
+          model: process.env.PROVIDER_MODEL,
+          agentToken: token ?? loadRows()[userId]?.token,
+        }),
+        signal: AbortSignal.timeout(5000),
+      });
+      if (response.ok) return;
+      const error = new Error(`configure ${endpoint} failed ${response.status}: ${(await response.text()).slice(0, 200)}`);
+      if (response.status < 500) throw error;
+      lastError = error;
+    } catch (error) {
+      lastError = error;
+    }
+    if (Date.now() >= deadline) throw lastError instanceof Error ? lastError : new Error(`configure ${endpoint} timed out`);
+    await sleep(500);
   }
 }
 
