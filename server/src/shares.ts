@@ -66,6 +66,15 @@ function shellQuote(value: string): string {
   return `'${value.replace(/'/g, "'\\''")}'`;
 }
 
+async function waitForMount(machineId: string, mount: string): Promise<void> {
+  for (let attempt = 0; attempt < 40; attempt += 1) {
+    const result = await p.execMachine(config, machineId, ["sh", "-lc", `mountpoint -q ${shellQuote(mount)}`]);
+    if (result.code === 0) return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new HttpError(502, `disk did not mount at ${mount}`);
+}
+
 interface SnapshotElement {
   id: string;
   type: Element["type"];
@@ -411,24 +420,41 @@ async function copySnapshotToShareDisk(
     await p.execMachine(config, machineId, ["mkdir", "-p", mount]);
     await p.plugDisk(config, machineId, { name: deviceName, disk: disk.id, mountAt: mount });
     plugged = true;
-    const lines = ["set -e", `mkdir -p ${shellQuote(`${mount}/files`)}`];
+    await waitForMount(machineId, mount);
+    await p.execMachine(config, machineId, ["mkdir", "-p", `${mount}/files`]);
     for (const rel of snapshot.media) {
       const safe = safeRelative(rel);
       const destDir = path.posix.dirname(safe);
-      lines.push(
+      const result = await p.execMachine(config, machineId, [
+        "sh",
+        "-lc",
         `if [ -f ${shellQuote(`/srv/computer/workspace/${safe}`)} ]; then mkdir -p ${shellQuote(`${mount}/files/${destDir}`)} && cp -p ${shellQuote(`/srv/computer/workspace/${safe}`)} ${shellQuote(`${mount}/files/${safe}`)}; else echo ${shellQuote(`MISSING:${safe}`)}; fi`,
-      );
+      ]);
+      if (result.code !== 0) {
+        throw new HttpError(502, `share media copy failed: ${(result.errors || result.output || "").slice(0, 300)}`);
+      }
+      for (const match of (result.output ?? "").matchAll(/MISSING:([^\s]+)/g)) {
+        missing.add(match[1]);
+      }
     }
-    const result = await p.execMachine(config, machineId, [
+    // The disk, not the pre-copy snapshot, is authoritative. Compare the
+    // files actually present before saving the share.
+    const listed = await p.execMachine(config, machineId, [
       "sh",
       "-lc",
-      `cd /srv/computer/workspace && ${lines.join("\n")}`,
+      `find ${shellQuote(`${mount}/files`)} -type f -printf '%P\\n' 2>/dev/null`,
     ]);
-    for (const match of (result.output ?? "").matchAll(/MISSING:([^\s]+)/g)) {
-      missing.add(match[1]);
+    if (listed.code !== 0) {
+      throw new HttpError(502, `share media verification failed: ${(listed.errors || listed.output || "").slice(0, 300)}`);
     }
-    if (result.code !== 0) {
-      throw new HttpError(502, `share media copy failed: ${(result.errors || result.output || "").slice(0, 300)}`);
+    const present = new Set(
+      (listed.output ?? "")
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean),
+    );
+    for (const rel of snapshot.media) {
+      if (!present.has(safeRelative(rel))) missing.add(rel);
     }
     return { mediaDiskId: disk.id, missing };
   } catch (error) {
@@ -523,18 +549,27 @@ async function remixShare(share: ShareRow, userId: string): Promise<{ projectId:
       await p.execMachine(config, machineId, ["mkdir", "-p", mount]);
       await p.plugDisk(config, machineId, { name: deviceName, disk: tempDisk, mountAt: mount });
       plugged = true;
+      await waitForMount(machineId, mount);
       const lines = ["set -e"];
+      const missing = new Set<string>();
       for (const rel of mediaSet) {
         const safe = safeRelative(rel);
         const destDir = path.posix.dirname(`${prefix}${safe}`);
         lines.push(
-          `mkdir -p ${shellQuote(`/srv/computer/workspace/${destDir}`)} && cp -p ${shellQuote(`${mount}/files/${safe}`)} ${shellQuote(`${base}${safe}`)}`,
+          `if [ -f ${shellQuote(`${mount}/files/${safe}`)} ]; then mkdir -p ${shellQuote(`/srv/computer/workspace/${destDir}`)} && cp -p ${shellQuote(`${mount}/files/${safe}`)} ${shellQuote(`${base}${safe}`)}; else echo ${shellQuote(`MISSING:${safe}`)}; fi`,
         );
       }
       lines.push("chown -R 1000:1000 /srv/computer/workspace/remixed 2>/dev/null || true");
       const result = await p.execMachine(config, machineId, ["sh", "-lc", lines.join("\n")]);
+      for (const match of (result.output ?? "").matchAll(/MISSING:([^\s]+)/g)) {
+        missing.add(match[1]);
+      }
       if (result.code !== 0) {
         throw new HttpError(502, `remix media copy failed: ${(result.errors || result.output || "").slice(0, 300)}`);
+      }
+      if (missing.size > 0) {
+        console.warn(`remix ${share.id}: skipping missing media ${[...missing].join(", ")}`);
+        pruneSnapshot(snapshot, missing);
       }
     } catch (error) {
       if (plugged) await p.unplugDisk(config, machineId, deviceName).catch(() => undefined);
