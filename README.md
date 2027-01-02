@@ -4,7 +4,7 @@
 
 **[▶ 3-min demo video](https://www.youtube.com/watch?v=9HfY0U7hs7I)** · **[Live demo](https://d9gll7hulaoqe.cloudfront.net/)** · **[System Status](https://d9gll7hulaoqe.cloudfront.net/status)** · Built for the [Virtax Hackathon](https://virtax.dev/hackathon/)
 
-![SceneLab studio](TODO_SCREENSHOT_PATH)
+<img width="947" height="409" alt="Screenshot 2027-01-02 170017" src="https://github.com/user-attachments/assets/ef230f50-2e22-4c54-9d73-9325d7b0f809" />
 
 ---
 
